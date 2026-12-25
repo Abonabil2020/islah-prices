@@ -16,7 +16,7 @@ const admin = () => me && me.role === 'admin';
 const sections = () => [...new Set([...cat].sort((a, b) => a.o - b.o).map(x => x.s))];
 
 /* الدخول والخروج */
-function reset() { cat = []; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
+function reset() { cat = []; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
 function onUser(u, why) {
   const was = me && u && me.uid === u.uid && me.role === u.role; me = u;
   if (was) return;
@@ -38,15 +38,26 @@ $('#mypw').onclick = () => { dlg(`<h2>تغيير كلمة السر</h2><label>ك
 /* البحث */
 function chips() { $('#chips').innerHTML = ['', ...sections()].map(s => `<button data-s="${h(s)}" class="${s === sec ? 'on' : ''}">${h(s || 'كل الأقسام')}</button>`).join(''); }
 $('#chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; sec = b.dataset.s; chips(); search(); };
-async function search() {
-  const my = ++seq, q = $('#q').value, r = find(ix, q, sec), top = r.slice(0, MAX);
+let found = [], shown = 0;
+function search() {
+  const q = $('#q').value, r = find(ix, q, sec); seq++; found = r; shown = 0;
   scrollTo(0, 0);
-  $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : r.length > MAX ? `أول ${MAX} نتيجة من ${r.length}. اكتب أكتر عشان تحدد` : `${r.length} نتيجة`;
+  $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : r.length > MAX ? `${r.length} نتيجة. انزل تحت والباقي هيظهر` : `${r.length} نتيجة`;
   clearTimeout(logT); const key = (sec ? sec + ': ' : '') + q.trim();
   if (norm(q).length > 1 || (sec && !norm(q))) logT = setTimeout(() => { if (key !== lastLog) { lastLog = key; B.log('search', key); } }, 1500);
-  $('#res').innerHTML = top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><div><b><bdi>${h(x.n)}</bdi></b><small>${h(x.s)}${x.c ? ` · كود <bdi>${h(x.c)}</bdi>` : ''}</small></div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join('');
+  $('#res').innerHTML = ''; return more();
+}
+// كل دفعة 15: أسعار الدفعة بس هي اللي بتتقري من القاعدة
+async function more() {
+  const my = seq, top = found.slice(shown, shown + MAX); shown += top.length;
+  $('#res').insertAdjacentHTML('beforeend', top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><div><b><bdi>${h(x.n)}</bdi></b><small>${h(x.s)}${x.c ? ` · كود <bdi>${h(x.c)}</bdi>` : ''}</small></div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join(''));
+  $('#more').hidden = shown >= found.length; $('#more').textContent = `ظاهر ${shown} من ${found.length}`;
+  eye.unobserve($('#more')); eye.observe($('#more'));
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
 }
+const eye = new IntersectionObserver(l => { if (l.at(-1).isIntersecting && !$('#more').hidden) more(); });
+addEventListener('scroll', () => { $('#up').hidden = scrollY < 700; }, { passive: true });
+$('#up').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
 let deb; $('#q').oninput = () => { clearTimeout(deb); deb = setTimeout(search, 120); };
 $('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
 $('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('li').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
