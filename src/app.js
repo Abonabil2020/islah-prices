@@ -36,13 +36,14 @@ $('#out').onclick = () => B.logout();
 $('#mypw').onclick = () => { dlg(`<h2>تغيير كلمة السر</h2><label>كلمة السر الحالية<input type="password" id="p0" autocomplete="current-password"></label><label>الجديدة (8 حروف أو أكتر)<input type="password" id="p1" autocomplete="new-password"></label>`, 'حفظ', async () => { if ($('#p1').value.length < 8) return toast('كلمة السر لازم 8 حروف أو أكتر', 1), false; await B.changePw($('#p0').value, $('#p1').value); toast('كلمة السر اتغيرت'); }); };
 
 /* البحث */
-function chips() { $('#chips').innerHTML = ['', ...sections()].map(s => `<button data-s="${h(s)}" class="${s === sec ? 'on' : ''}">${h(s || 'كل الأقسام')}</button>`).join(''); }
+function chips() { $('#chips').innerHTML = ['', ...sections()].map(s => `<button data-s="${h(s)}" class="${s === sec ? 'on' : ''}" style="--c:${color(s)}"><span>${h(s || 'كل الأقسام')}</span><i>${s ? ix.filter(e => e.x.s === s).length : ix.length}</i></button>`).join(''); }
 $('#chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; sec = b.dataset.s; chips(); search(); };
 let found = [], shown = 0;
 function search() {
   const q = $('#q').value, r = find(ix, q, sec); seq++; found = r; shown = 0;
   scrollTo(0, 0);
-  $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : r.length > MAX ? `${r.length} نتيجة. انزل تحت والباقي هيظهر` : `${r.length} نتيجة`;
+  $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : `${r.length} ${norm(q) ? 'نتيجة' : 'خدمة'}`;
+  $('#sect').textContent = sec; $('#sect').style.setProperty('--c', color(sec)); $('#sect').hidden = !sec;
   clearTimeout(logT); const key = (sec ? sec + ': ' : '') + q.trim();
   if (norm(q).length > 1 || (sec && !norm(q))) logT = setTimeout(() => { if (key !== lastLog) { lastLog = key; B.log('search', key); } }, 1500);
   $('#res').innerHTML = ''; return more();
@@ -50,7 +51,7 @@ function search() {
 // كل دفعة 15: أسعار الدفعة بس هي اللي بتتقري من القاعدة
 async function more() {
   const my = seq, top = found.slice(shown, shown + MAX); shown += top.length;
-  $('#res').insertAdjacentHTML('beforeend', top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><div><b><bdi>${h(x.n)}</bdi></b><small>${h(x.s)}${x.c ? ` · كود <bdi>${h(x.c)}</bdi>` : ''}</small></div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join(''));
+  $('#res').insertAdjacentHTML('beforeend', top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? `<small>كود</small><bdi>${h(x.c)}</bdi>` : '<small>بدون<br>كود</small>'}</span><div><b><bdi>${h(x.n)}</bdi></b>${sec ? '' : `<small class="sn">${h(x.s)}</small>`}</div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join(''));
   $('#more').hidden = shown >= found.length; $('#more').textContent = `ظاهر ${shown} من ${found.length}`;
   eye.unobserve($('#more')); eye.observe($('#more'));
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
@@ -65,7 +66,7 @@ $('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
 $('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('li').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
 function drawCart() {
   if (!cart.size) { $('#cart').className = ''; return $('#cart').innerHTML = ''; }
-  let t = 0, n = 0; const li = [...cart].map(([id, c]) => { t += c.v * c.n; n += c.n; return `<li data-id="${h(id)}"><bdi>${h(c.x.n)}</bdi><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('');
+  let t = 0, n = 0; const li = [...cart].map(([id, c]) => { t += c.v * c.n; n += c.n; return `<li data-id="${h(id)}"><span><bdi>${h(c.x.n)}</bdi>${c.x.c ? `<small>كود <b>${h(c.x.c)}</b></small>` : ''}</span><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('');
   $('#cart').innerHTML = `<button class="ch" aria-label="تفاصيل الحساب"><span>حساب المريض<small>${n} خدمة</small></span><b class="tot">${fmt(t)}</b><i>▲</i></button><div class="cb"><ul>${li}</ul><button id="cc" class="lnk">مسح الكل</button></div>`;
 }
 $('#cart').onclick = e => { if (e.target.closest('.ch')) return $('#cart').classList.toggle('open'); if (e.target.id === 'cc') { cart.clear(); return drawCart(); } const d = e.target.dataset.d; if (!d) return; const id = e.target.closest('li').dataset.id, c = cart.get(id); c.n += +d; if (c.n < 1) cart.delete(id); drawCart(); };
@@ -102,7 +103,7 @@ function rows() {
   let last = null; const grouped = !norm(fq);
   $('#pt tbody').innerHTML = view().map(x => {
     const hd = grouped && x.s !== last ? `<tr class="sh" data-sec="${h(x.s)}"><td><input type="checkbox" aria-label="تحديد القسم"></td><th colspan="3">${h(x.s)}</th></tr>` : ''; last = x.s;
-    const sub = [grouped ? '' : h(x.s), x.c ? `كود <bdi>${h(x.c)}</bdi>` : '', x.off ? 'موقوفة' : ''].filter(Boolean).join(' · ');
+    const sub = [grouped ? '' : h(x.s), x.c ? `<span class="cp" style="--c:${color(x.s)}">كود <bdi>${h(x.c)}</bdi></span>` : '', x.off ? 'موقوفة' : ''].filter(Boolean).join(' · ');
     return `${hd}<tr data-id="${h(x.id)}" class="${x.off ? 'off' : ''}"><td><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} aria-label="تحديد"></td><td class="nm"><bdi>${h(x.n)}</bdi>${sub ? `<small>${sub}</small>` : ''}</td><td class="num">${fmt(P[x.p])}</td><td class="ac"><button class="sec ed">تعديل</button></td></tr>`;
   }).join(''); count();
 }
