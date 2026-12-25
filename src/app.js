@@ -56,8 +56,10 @@ async function more() {
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
 }
 const eye = new IntersectionObserver(l => { if (l.at(-1).isIntersecting && !$('#more').hidden) more(); });
-addEventListener('scroll', () => { $('#up').hidden = scrollY < 700; }, { passive: true });
-$('#up').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
+addEventListener('scroll', () => { $('#up').hidden = scrollY < 200; }, { passive: true });
+// كل ضغطة بتطلع شاشة واحدة، والضغطات السريعة بتتجمع
+let upTo = 0, upAt = 0;
+$('#up').onclick = () => { const from = Date.now() - upAt < 700 ? Math.min(upTo, scrollY) : scrollY; upAt = Date.now(); upTo = Math.max(0, from - (innerHeight - 200)); scrollTo({ top: upTo, behavior: 'smooth' }); };
 let deb; $('#q').oninput = () => { clearTimeout(deb); deb = setTimeout(search, 120); };
 $('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
 $('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('li').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
