@@ -1,6 +1,6 @@
 import * as B from 'backend';
 import { index, find, newPrice, norm } from './search.js';
-import { paper, fit } from './print.js';
+import { paper, fit, color } from './print.js';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fmt = n => n == null ? '—' : Number(n).toLocaleString('en-US');
@@ -40,26 +40,28 @@ function chips() { $('#chips').innerHTML = ['', ...sections()].map(s => `<button
 $('#chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; sec = b.dataset.s; chips(); search(); };
 async function search() {
   const my = ++seq, q = $('#q').value, r = find(ix, q, sec), top = r.slice(0, MAX);
+  scrollTo(0, 0);
   $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : r.length > MAX ? `أول ${MAX} نتيجة من ${r.length}. اكتب أكتر عشان تحدد` : `${r.length} نتيجة`;
   clearTimeout(logT); const key = (sec ? sec + ': ' : '') + q.trim();
   if (norm(q).length > 1 || (sec && !norm(q))) logT = setTimeout(() => { if (key !== lastLog) { lastLog = key; B.log('search', key); } }, 1500);
-  $('#res').innerHTML = top.map(x => `<li data-id="${h(x.id)}"><div><b><bdi>${h(x.n)}</bdi></b><small>${h(x.s)} · كود <bdi>${h(x.c || '—')}</bdi></small></div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join('');
+  $('#res').innerHTML = top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><div><b><bdi>${h(x.n)}</bdi></b><small>${h(x.s)}${x.c ? ` · كود <bdi>${h(x.c)}</bdi>` : ''}</small></div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join('');
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
 }
 let deb; $('#q').oninput = () => { clearTimeout(deb); deb = setTimeout(search, 120); };
 $('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
 $('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('li').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
 function drawCart() {
-  if (!cart.size) return $('#cart').innerHTML = '';
-  let t = 0; $('#cart').innerHTML = '<h2>حساب المريض <button id="cc" class="lnk">مسح الكل</button></h2><ul>' + [...cart].map(([id, c]) => { t += c.v * c.n; return `<li data-id="${h(id)}"><bdi>${h(c.x.n)}</bdi><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('') + `</ul><p class="tot">الإجمالي <strong>${fmt(t)}</strong> جنيه</p>`;
+  if (!cart.size) { $('#cart').className = ''; return $('#cart').innerHTML = ''; }
+  let t = 0, n = 0; const li = [...cart].map(([id, c]) => { t += c.v * c.n; n += c.n; return `<li data-id="${h(id)}"><bdi>${h(c.x.n)}</bdi><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('');
+  $('#cart').innerHTML = `<button class="ch" aria-label="تفاصيل الحساب"><span>حساب المريض<small>${n} خدمة</small></span><b class="tot">${fmt(t)}</b><i>▲</i></button><div class="cb"><ul>${li}</ul><button id="cc" class="lnk">مسح الكل</button></div>`;
 }
-$('#cart').onclick = e => { if (e.target.id === 'cc') { cart.clear(); return drawCart(); } const d = e.target.dataset.d; if (!d) return; const id = e.target.closest('li').dataset.id, c = cart.get(id); c.n += +d; if (c.n < 1) cart.delete(id); drawCart(); };
+$('#cart').onclick = e => { if (e.target.closest('.ch')) return $('#cart').classList.toggle('open'); if (e.target.id === 'cc') { cart.clear(); return drawCart(); } const d = e.target.dataset.d; if (!d) return; const id = e.target.closest('li').dataset.id, c = cart.get(id); c.n += +d; if (c.n < 1) cart.delete(id); drawCart(); };
 
 /* نافذة عامة */
 function dlg(html, ok, fn, wide) { const d = $('#dlg'); d.className = wide ? 'wide' : ''; d.innerHTML = `<form method="dialog">${html}<div class="act"><button type="submit" class="pri">${ok}</button><button type="button" class="sec" id="dx">إلغاء</button></div></form>`; $('#dx').onclick = () => d.close(); d.firstChild.onsubmit = e => { e.preventDefault(); busy(d.querySelector('.pri'), async () => { if (await fn() !== false) d.close(); }); }; d.showModal(); }
 
 /* الإدارة */
-$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) show(t); };
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { show(b.dataset.t); scrollTo(0, 0); } };
 async function show(t) { tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('#find').hidden = t !== 'find'; $('#adminBody').hidden = t === 'find'; $('#paper').innerHTML = ''; if (t === 'find') { cache.clear(); search(); return; } $('#adminBody').innerHTML = '<p class="hint">بيحمّل…</p>'; try { await ({ prices, staff, log: logTab, print: printTab })[t](); } catch { $('#adminBody').innerHTML = '<p class="hint">ماقدرناش نحمّل. افتح الصفحة تاني.</p>'; } }
 let fq = '', fs = '';
 async function prices() {
@@ -145,9 +147,11 @@ let ps = '';
 async function printTab() {
   const pr = await B.allPrices(); if (tab !== 'print') return; P = pr;
   $('#adminBody').innerHTML = `<div class="bar"><select id="ps" aria-label="اللايحة"><option value="">اللايحة كلها</option>${sections().map(s => `<option ${s === ps ? 'selected' : ''}>${h(s)}</option>`).join('')}</select>${B.demo ? '' : '<button class="pri" id="pp">طباعة أو حفظ PDF</button>'}</div><p class="hint">${B.demo ? 'دي معاينة. زرار الطباعة بيظهر في نسخة الموظفين، لأن Claude بيمنع الطباعة من جوه الصفحة.' : 'اختار ورق A4 ومن غير هوامش. كل طباعة بتتسجل في السجل.'}</p>`;
-  const draw = async () => { ps = $('#ps').value; const f = `أسعار يوم ${new Date().toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' })} · طباعة: ${me.name}`; $('#paper').innerHTML = paper(cat, P, ps, f, h); await Promise.all(['700', '800'].map(w => document.fonts.load(w + ' 12px Taj', 'سعر 1a'))).catch(() => {}); fit($('#paper')); };
+  const draw = async () => { ps = $('#ps').value; const f = `أسعار يوم ${new Date().toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' })} · طباعة: ${me.name}`; $('#paper').style.setProperty('--z', 1); $('#paper').innerHTML = paper(cat, P, ps, f, h); await Promise.all(['700', '800'].map(w => document.fonts.load(w + ' 12px Taj', 'سعر 1a'))).catch(() => {}); fit($('#paper')); scale(); };
   $('#ps').onchange = draw; if (!B.demo) $('#pp').onclick = async () => { await printTab(); print(); }; await draw();
 }
+const scale = () => { const p = $('#paper'); p.style.setProperty('--z', Math.min(1, (document.documentElement.clientWidth - 20) / 794)); };
+addEventListener('resize', scale);
 addEventListener('beforeprint', () => { if (admin() && tab === 'print') B.log('print', ps || 'اللايحة كلها'); });
 if (B.demo) $('#demo').hidden = false;
 B.init(onUser).catch(() => { document.body.className = 'out'; $('#lerr').textContent = 'السيستم لسه مش متوصل بقاعدة البيانات (config.js)'; });
