@@ -10,18 +10,19 @@ let me = null, cat = [], ix = [], sec = '', cart = new Map(), tab = 'find', P = 
 const cache = new Map();
 const price = async p => { const c = cache.get(p); if (c && Date.now() - c.t < 60e3) return c.v; const v = await B.price(p); cache.set(p, { t: Date.now(), v }); return v; };
 const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(t.k); t.k = setTimeout(() => t.className = '', 3500); };
-const errMsg = e => ({ 'auth/invalid-credential': 'اسم المستخدم أو كلمة السر غلط', 'auth/wrong-password': 'كلمة السر غلط', 'auth/user-not-found': 'اسم المستخدم أو كلمة السر غلط', 'auth/invalid-email': 'اسم المستخدم مكتوب غلط (إنجليزي من غير مسافات)', 'auth/too-many-requests': 'محاولات كتير غلط. استنى شوية وجرب تاني', 'auth/network-request-failed': 'مفيش إنترنت', 'auth/email-already-in-use': 'اسم المستخدم ده موجود قبل كده', 'auth/weak-password': 'كلمة السر ضعيفة' }[e && e.code] || 'حصلت مشكلة وماتمش الحفظ. جرب تاني');
+const errMsg = e => ({ 'auth/invalid-credential': 'اسم المستخدم أو كلمة السر غلط', 'auth/wrong-password': 'كلمة السر غلط', 'auth/user-not-found': 'اسم المستخدم أو كلمة السر غلط', 'auth/invalid-email': 'اسم المستخدم مكتوب غلط (إنجليزي من غير مسافات)', 'auth/too-many-requests': 'محاولات كتير غلط. استنى شوية وجرب تاني', 'auth/network-request-failed': 'مفيش إنترنت', 'auth/email-already-in-use': 'اسم المستخدم ده موجود قبل كده', 'auth/weak-password': 'كلمة السر ضعيفة', rules: 'ماتحفظش. انشر قواعد Firebase الجديدة الأول' }[e && e.code] || 'حصلت مشكلة وماتمش الحفظ. جرب تاني');
 const busy = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { toast(errMsg(e), 1); } finally { b.disabled = false; } };
 const admin = () => me && me.role === 'admin';
+const canPrint = () => admin() || !!me && me.print === true;
 const sections = () => [...new Set([...cat].sort((a, b) => a.o - b.o).map(x => x.s))];
 
 /* الدخول والخروج */
 function reset() { cat = []; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
 function onUser(u, why) {
-  const was = me && u && me.uid === u.uid && me.role === u.role; me = u;
+  const was = me && u && me.uid === u.uid && me.role === u.role && !!me.print === !!u.print; me = u;
   if (was) return;
   reset();
-  document.body.className = u ? 'in' + (admin() ? ' adm' : '') : 'out';
+  document.body.className = u ? 'in' + (admin() ? ' adm' : '') + (canPrint() ? ' prn' : '') : 'out';
   if (!u) { $('#pw').value = ''; if (why) $('#lerr').textContent = 'الحساب ده مش مسموحله يدخل. كلم المدير.'; return; }
   $('#lerr').textContent = ''; $('#who').textContent = u.name;
   $('#wm').innerHTML = `<span>${h(u.name)} · ${h(u.user)}</span>`.repeat(60);
@@ -76,7 +77,7 @@ function dlg(html, ok, fn, wide) { const d = $('#dlg'); d.className = wide ? 'wi
 
 /* الإدارة */
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { show(b.dataset.t); scrollTo(0, 0); } };
-async function show(t) { tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('#find').hidden = t !== 'find'; $('#adminBody').hidden = t === 'find'; $('#paper').innerHTML = ''; if (t === 'find') { cache.clear(); search(); return; } $('#adminBody').innerHTML = '<p class="hint">بيحمّل…</p>'; try { await ({ prices, staff, log: logTab, print: printTab })[t](); } catch { $('#adminBody').innerHTML = '<p class="hint">ماقدرناش نحمّل. افتح الصفحة تاني.</p>'; } }
+async function show(t) { if (!(t === 'find' || admin() || t === 'print' && canPrint())) t = 'find'; tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('#find').hidden = t !== 'find'; $('#adminBody').hidden = t === 'find'; $('#paper').innerHTML = ''; if (t === 'find') { cache.clear(); search(); return; } $('#adminBody').innerHTML = '<p class="hint">بيحمّل…</p>'; try { await ({ prices, staff, log: logTab, print: printTab })[t](); } catch { $('#adminBody').innerHTML = '<p class="hint">ماقدرناش نحمّل. افتح الصفحة تاني.</p>'; } }
 let fq = '', fs = '';
 async function prices() {
   P = await B.allPrices(); if (tab !== 'prices') return;
@@ -141,8 +142,11 @@ async function importFile(e) {
 }
 async function staff() {
   const l = await B.staff(); if (tab !== 'staff') return;
-  $('#adminBody').innerHTML = `<div class="bar"><button class="pri" id="ns">موظف جديد</button></div><table><tbody>${l.map(s => `<tr class="${s.active ? '' : 'off'}"><td class="nm">${h(s.name)}<small><bdi>${h(s.user)}</bdi></small></td><td>${s.role === 'admin' ? 'أدمن' : 'بحث بس'}${s.active ? '' : ' · موقوف'}</td><td>${s.id === me.uid ? 'إنت' : `<button class="sec" data-id="${h(s.id)}">${s.active ? 'إيقاف' : 'تفعيل'}</button>`}</td></tr>`).join('')}</tbody></table><p class="hint">لو موظف نسي كلمة السر: أوقف حسابه القديم واعمله اسم مستخدم جديد.</p>`;
-  $('#adminBody tbody').onclick = e => { const s = l.find(x => x.id === e.target.dataset.id); if (!s) return; busy(e.target, async () => { await B.setStaff(s.id, { name: s.name, user: s.user, role: s.role, active: !s.active }); toast(s.active ? 'الحساب اتوقف' : 'الحساب اتفعّل'); await staff(); }); };
+  $('#adminBody').innerHTML = `<div class="bar"><button class="pri" id="ns">موظف جديد</button></div><table><tbody>${l.map(s => `<tr class="${s.active ? '' : 'off'}"><td class="nm">${h(s.name)}<small><bdi>${h(s.user)}</bdi></small></td><td>${s.role === 'admin' ? 'أدمن' : s.print ? 'بحث وطباعة' : 'بحث بس'}${s.active ? '' : ' · موقوف'}</td><td class="sa">${s.id === me.uid ? 'إنت' : `${s.role === 'staff' && s.active ? `<button class="sec" data-p="${h(s.id)}">${s.print ? 'منع الطباعة' : 'سماح بالطباعة'}</button>` : ''}<button class="sec" data-id="${h(s.id)}">${s.active ? 'إيقاف' : 'تفعيل'}</button>`}</td></tr>`).join('')}</tbody></table><p class="hint">لو موظف نسي كلمة السر: أوقف حسابه القديم واعمله اسم مستخدم جديد.</p>`;
+  $('#adminBody tbody').onclick = e => {
+    const w = l.find(x => x.id === e.target.dataset.p), put = async v => { try { await B.setStaff(w.id, { name: w.name, user: w.user, role: w.role, active: w.active, print: v }); } catch { throw { code: 'rules' }; } toast(v ? 'اتسمحله بالطباعة' : 'الطباعة اتقفلت عنده'); await staff(); };
+    if (w) return w.print ? busy(e.target, () => put(false)) : dlg(`<h2>سماح بالطباعة لـ ${h(w.name)}</h2><p>هيقدر يطبع اللايحة كلها أو أي قسم، ويحفظها PDF. اسمه هيتكتب تحت كل ورقة، والطباعة هتتسجل.</p>`, 'سماح', () => put(true));
+    const s = l.find(x => x.id === e.target.dataset.id); if (!s) return; busy(e.target, async () => { await B.setStaff(s.id, { name: s.name, user: s.user, role: s.role, active: !s.active, ...(s.print ? { print: true } : {}) }); toast(s.active ? 'الحساب اتوقف' : 'الحساب اتفعّل'); await staff(); }); };
   $('#ns').onclick = () => dlg(`<h2>موظف جديد</h2><label>الاسم<input id="sn"></label><label>اسم المستخدم (إنجليزي)<input id="su" dir="ltr" autocomplete="off"></label><label>كلمة السر (8 حروف أو أكتر)<input id="sp" dir="ltr" autocomplete="off"></label><label>الصلاحية<select id="sr"><option value="staff">بحث بس</option><option value="admin">أدمن: يعدل الأسعار والموظفين</option></select></label>`, 'إضافة', async () => {
     const v = { name: $('#sn').value.trim(), user: $('#su').value.trim().toLowerCase(), pw: $('#sp').value, role: $('#sr').value };
     if (!v.name || !/^[a-z0-9._-]{3,}$/.test(v.user)) return toast('اكتب الاسم، واسم مستخدم إنجليزي 3 حروف أو أكتر', 1), false; if (v.pw.length < 8) return toast('كلمة السر لازم 8 حروف أو أكتر', 1), false;
@@ -156,7 +160,7 @@ async function logTab() {
   <h2>سجل الاستخدام <small>(آخر 300)</small></h2><table><tbody>${l.map(x => `<tr><td class="nm">${h(names[x.u] || x.u)}<small>${h(when(x.at))}</small></td><td>${x.t === 'login' ? 'دخول' : x.t === 'print' ? 'طباعة: ' + h(x.q) : 'بحث: ' + h(x.q)}</td></tr>`).join('')}</tbody></table>`;
   $$('#adminBody [data-u]').forEach(b => b.onclick = () => { const x = c[b.dataset.u], it = {}; let moved = 0; for (const [p, v] of Object.entries(x.items)) { if (P[p] !== v.new) moved++; if (P[p] !== v.old) it[p] = { old: P[p], new: v.old }; } const n = Object.keys(it).length; if (!n) return toast('الأسعار راجعة أصلًا'); dlg(`<h2>ترجيع ${n} سعر</h2><p>هيرجعوا للأسعار اللي قبل «${h(x.note)}».</p>${moved ? `<p class="bad">${moved} سعر منهم اتغير تاني بعدها، والترجيع هيلغي التغيير ده كمان.</p>` : ''}`, 'رجّع', async () => { await B.apply(`ترجيع: ${x.note}`.slice(0, 300), it); cache.clear(); toast(`رجع ${n} سعر`); await logTab(); }); });
 }
-/* الطباعة: للأدمن بس */
+/* الطباعة: للأدمن والموظف المسموحله */
 let ps = '';
 async function printTab() {
   const pr = await B.allPrices(); if (tab !== 'print') return; P = pr;
@@ -166,6 +170,6 @@ async function printTab() {
 }
 const scale = () => { const p = $('#paper'); p.style.setProperty('--z', Math.min(1, (document.documentElement.clientWidth - 20) / 794)); };
 addEventListener('resize', scale);
-addEventListener('beforeprint', () => { if (admin() && tab === 'print') B.log('print', ps || 'اللايحة كلها'); });
+addEventListener('beforeprint', () => { if (canPrint() && tab === 'print') B.log('print', ps || 'اللايحة كلها'); });
 if (B.demo) $('#demo').hidden = false;
 B.init(onUser).catch(() => { document.body.className = 'out'; $('#lerr').textContent = 'السيستم لسه مش متوصل بقاعدة البيانات (config.js)'; });

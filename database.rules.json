@@ -12,6 +12,7 @@
         "user": { ".validate": "newData.isString() && newData.val().length <= 80" },
         "role": { ".validate": "newData.val() === 'admin' || newData.val() === 'staff'" },
         "active": { ".validate": "newData.isBoolean()" },
+        "print": { ".validate": "newData.isBoolean()" },
         "$other": { ".validate": false }
       }
     },
@@ -30,7 +31,7 @@
       }
     },
     "prices": {
-      ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+      ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true && (root.child('staff').child(auth.uid).child('role').val() === 'admin' || root.child('staff').child(auth.uid).child('print').val() === true)",
       "$pid": {
         ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true",
         ".write": "auth != null && newData.exists() && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
