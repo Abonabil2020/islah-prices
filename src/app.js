@@ -51,7 +51,7 @@ function search() {
 // كل دفعة 15: أسعار الدفعة بس هي اللي بتتقري من القاعدة
 async function more() {
   const my = seq, top = found.slice(shown, shown + MAX); shown += top.length;
-  $('#res').insertAdjacentHTML('beforeend', top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? `<small>كود</small><bdi>${h(x.c)}</bdi>` : '<small>بدون<br>كود</small>'}</span><div><b><bdi>${h(x.n)}</bdi></b>${sec ? '' : `<small class="sn">${h(x.s)}</small>`}</div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join(''));
+  $('#res').insertAdjacentHTML('beforeend', top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? `<small>كود</small><bdi>${h(x.c)}</bdi>` : '<small>بدون كود</small>'}</span><div><b><bdi>${h(x.n)}</bdi></b>${sec ? '' : `<small class="sn">${h(x.s)}</small>`}</div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join(''));
   $('#more').hidden = shown >= found.length; $('#more').textContent = `ظاهر ${shown} من ${found.length}`;
   eye.unobserve($('#more')); eye.observe($('#more'));
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
