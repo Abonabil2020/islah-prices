@@ -65,18 +65,37 @@ let fq = '', fs = '';
 async function prices() {
   P = await B.allPrices(); if (tab !== 'prices') return;
   if (!cat.length) { $('#adminBody').innerHTML = '<div class="card"><h2>اللايحة فاضية</h2><p>اختار ملف اللايحة اللي استلمته (prices-import.json). الأسعار بتروح لقاعدة البيانات المقفولة على طول.</p><input type="file" id="imp" accept=".json"></div>'; $('#imp').onchange = importFile; return; }
-  $('#adminBody').innerHTML = `<div class="bar"><input id="fq" type="search" placeholder="فلتر بالاسم أو الكود" value="${h(fq)}"><select id="fs"><option value="">كل الأقسام</option>${sections().map(s => `<option ${s === fs ? 'selected' : ''}>${h(s)}</option>`).join('')}</select><button class="sec" id="nw">خدمة جديدة</button></div>
-  <div class="bulk"><b id="cnt"></b><select id="bk"><option value="pct+">زيادة %</option><option value="pct-">تخفيض %</option><option value="amt+">زيادة مبلغ</option><option value="amt-">تخفيض مبلغ</option><option value="set">سعر ثابت</option></select><input id="bv" type="number" min="0" step="any" inputmode="decimal" placeholder="القيمة" aria-label="القيمة"><label>تقريب لأقرب <select id="bs"><option>1</option><option selected>5</option><option>10</option></select></label><button class="pri" id="bp">مراجعة قبل الحفظ</button></div>
-  <table id="pt"><thead><tr><th><input type="checkbox" id="all" aria-label="تحديد الكل"></th><th>الخدمة</th><th>الكود</th><th>السعر</th><th></th></tr></thead><tbody></tbody></table>`;
+  $('#adminBody').innerHTML = `<div class="bar fl"><input id="fq" type="search" placeholder="فلتر بالاسم أو الكود" value="${h(fq)}"><select id="fs" aria-label="القسم"><option value="">كل الأقسام</option>${sections().map(s => `<option ${s === fs ? 'selected' : ''}>${h(s)}</option>`).join('')}</select><button class="sec" id="nw">+ خدمة</button></div>
+  <label class="allr"><input type="checkbox" id="all"><span id="alt"></span></label>
+  <table id="pt"><tbody></tbody></table>
+  <div class="bulk" id="bulk" hidden><div class="bt"><b id="cnt"></b><button class="lnk" id="bx">إلغاء التحديد</button></div><select id="bk" aria-label="نوع التغيير"><option value="pct+">زيادة %</option><option value="pct-">تخفيض %</option><option value="amt+">زيادة مبلغ</option><option value="amt-">تخفيض مبلغ</option><option value="set">سعر ثابت</option></select><input id="bv" type="number" min="0" step="any" inputmode="decimal" placeholder="القيمة" aria-label="القيمة"><select id="bs" aria-label="التقريب"><option value="1">تقريب لجنيه</option><option value="5" selected>تقريب لـ 5</option><option value="10">تقريب لـ 10</option></select><button class="pri" id="bp">مراجعة قبل الحفظ</button></div>`;
   $('#fq').oninput = () => { fq = $('#fq').value; rows(); }; $('#fs').onchange = () => { fs = $('#fs').value; rows(); };
   $('#nw').onclick = () => edit(null); $('#bp').onclick = preview;
   $('#all').onchange = e => { view().forEach(x => e.target.checked ? sel.add(x.id) : sel.delete(x.id)); rows(); };
-  $('#pt tbody').onclick = e => { const id = e.target.closest('tr')?.dataset.id; if (!id) return; if (e.target.matches('.ed')) return edit(cat.find(x => x.id === id)); if (e.target.matches('input')) { e.target.checked ? sel.add(id) : sel.delete(id); count(); } };
+  $('#bx').onclick = () => { sel.clear(); rows(); };
+  $('#pt tbody').onclick = e => {
+    const tr = e.target.closest('tr'); if (!tr) return; const id = tr.dataset.id;
+    if (id && e.target.matches('.ed')) return edit(cat.find(x => x.id === id));
+    const b = tr.querySelector('input'); if (e.target !== b) b.checked = !b.checked;
+    if (id) { b.checked ? sel.add(id) : sel.delete(id); return count(); }
+    view().filter(x => x.s === tr.dataset.sec).forEach(x => b.checked ? sel.add(x.id) : sel.delete(x.id)); rows();
+  };
   rows();
 }
 const view = () => { const l = [...cat].sort((a, b) => a.o - b.o); return norm(fq) ? find(index(l), fq, fs) : l.filter(x => !fs || x.s === fs); };
-function rows() { $('#pt tbody').innerHTML = view().map(x => `<tr data-id="${h(x.id)}" class="${x.off ? 'off' : ''}"><td><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} aria-label="تحديد"></td><td><bdi>${h(x.n)}</bdi><small>${h(x.s)}${x.off ? ' · موقوفة' : ''}</small></td><td><bdi>${h(x.c)}</bdi></td><td class="num">${fmt(P[x.p])}</td><td><button class="lnk ed">تعديل</button></td></tr>`).join(''); count(); }
-function count() { const v = view(); $('#cnt').textContent = `${sel.size} متحددة`; $('#all').checked = v.length > 0 && v.every(x => sel.has(x.id)); }
+function rows() {
+  let last = null; const grouped = !norm(fq);
+  $('#pt tbody').innerHTML = view().map(x => {
+    const hd = grouped && x.s !== last ? `<tr class="sh" data-sec="${h(x.s)}"><td><input type="checkbox" aria-label="تحديد القسم"></td><th colspan="3">${h(x.s)}</th></tr>` : ''; last = x.s;
+    const sub = [grouped ? '' : h(x.s), x.c ? `كود <bdi>${h(x.c)}</bdi>` : '', x.off ? 'موقوفة' : ''].filter(Boolean).join(' · ');
+    return `${hd}<tr data-id="${h(x.id)}" class="${x.off ? 'off' : ''}"><td><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} aria-label="تحديد"></td><td class="nm"><bdi>${h(x.n)}</bdi>${sub ? `<small>${sub}</small>` : ''}</td><td class="num">${fmt(P[x.p])}</td><td class="ac"><button class="sec ed">تعديل</button></td></tr>`;
+  }).join(''); count();
+}
+function count() {
+  const v = view(), on = v.length > 0 && v.every(x => sel.has(x.id));
+  $('#cnt').textContent = `${sel.size} متحددة`; $('#bulk').hidden = !sel.size; $('#all').checked = on; $('#alt').textContent = v.length ? `تحديد الكل (${v.length})` : 'مفيش خدمة بالاسم ده';
+  $$('#pt .sh').forEach(r => { r.querySelector('input').checked = v.filter(x => x.s === r.dataset.sec).every(x => sel.has(x.id)); });
+}
 function preview() {
   const kind = $('#bk').value, val = parseFloat($('#bv').value), step = +$('#bs').value, label = $('#bk').selectedOptions[0].text;
   if (!sel.size) return toast('علّم على الخدمات الأول', 1); if (!(val > 0)) return toast('اكتب القيمة', 1); if (kind === 'pct-' && val > 100) return toast('التخفيض مايزيدش عن 100%', 1);
@@ -106,7 +125,7 @@ async function importFile(e) {
 }
 async function staff() {
   const l = await B.staff(); if (tab !== 'staff') return;
-  $('#adminBody').innerHTML = `<div class="bar"><button class="pri" id="ns">موظف جديد</button></div><table><thead><tr><th>الاسم</th><th>المستخدم</th><th>الصلاحية</th><th></th></tr></thead><tbody>${l.map(s => `<tr class="${s.active ? '' : 'off'}"><td>${h(s.name)}</td><td><bdi>${h(s.user)}</bdi></td><td>${s.role === 'admin' ? 'أدمن' : 'بحث بس'}${s.active ? '' : ' · موقوف'}</td><td>${s.id === me.uid ? 'إنت' : `<button class="lnk" data-id="${h(s.id)}">${s.active ? 'إيقاف' : 'تفعيل'}</button>`}</td></tr>`).join('')}</tbody></table><p class="hint">لو موظف نسي كلمة السر: أوقف حسابه القديم واعمله اسم مستخدم جديد.</p>`;
+  $('#adminBody').innerHTML = `<div class="bar"><button class="pri" id="ns">موظف جديد</button></div><table><tbody>${l.map(s => `<tr class="${s.active ? '' : 'off'}"><td class="nm">${h(s.name)}<small><bdi>${h(s.user)}</bdi></small></td><td>${s.role === 'admin' ? 'أدمن' : 'بحث بس'}${s.active ? '' : ' · موقوف'}</td><td>${s.id === me.uid ? 'إنت' : `<button class="sec" data-id="${h(s.id)}">${s.active ? 'إيقاف' : 'تفعيل'}</button>`}</td></tr>`).join('')}</tbody></table><p class="hint">لو موظف نسي كلمة السر: أوقف حسابه القديم واعمله اسم مستخدم جديد.</p>`;
   $('#adminBody tbody').onclick = e => { const s = l.find(x => x.id === e.target.dataset.id); if (!s) return; busy(e.target, async () => { await B.setStaff(s.id, { name: s.name, user: s.user, role: s.role, active: !s.active }); toast(s.active ? 'الحساب اتوقف' : 'الحساب اتفعّل'); await staff(); }); };
   $('#ns').onclick = () => dlg(`<h2>موظف جديد</h2><label>الاسم<input id="sn"></label><label>اسم المستخدم (إنجليزي)<input id="su" dir="ltr" autocomplete="off"></label><label>كلمة السر (8 حروف أو أكتر)<input id="sp" dir="ltr" autocomplete="off"></label><label>الصلاحية<select id="sr"><option value="staff">بحث بس</option><option value="admin">أدمن: يعدل الأسعار والموظفين</option></select></label>`, 'إضافة', async () => {
     const v = { name: $('#sn').value.trim(), user: $('#su').value.trim().toLowerCase(), pw: $('#sp').value, role: $('#sr').value };
@@ -118,7 +137,7 @@ async function logTab() {
   const [c, l, s] = await Promise.all([B.changes(), B.logs(), B.staff()]); if (tab !== 'log') return; P = await B.allPrices(); names = Object.fromEntries(s.map(x => [x.id, x.name]));
   const nm = p => cat.find(x => x.p === p)?.n || p;
   $('#adminBody').innerHTML = `<h2>تغييرات الأسعار</h2>${c.length ? c.map((x, i) => { const it = Object.entries(x.items || {}), und = it.length && it.every(([, v]) => v.old != null); return `<details class="card"><summary><b>${h(x.note)}</b><small>${h(names[x.by] || '')} · ${h(when(x.at))}</small></summary>${it.length ? `<table><tbody>${it.map(([p, v]) => `<tr><td><bdi>${h(nm(p))}</bdi></td><td class="num">${fmt(v.old)}</td><td class="num new">${fmt(v.new)}</td></tr>`).join('')}</tbody></table>` : ''}${und ? `<button class="sec" data-u="${i}">رجّع الأسعار القديمة</button>` : ''}</details>`; }).join('') : '<p class="hint">مفيش تغييرات لسه</p>'}
-  <h2>سجل الاستخدام <small>(آخر 300)</small></h2><table><tbody>${l.map(x => `<tr><td>${h(names[x.u] || x.u)}</td><td>${x.t === 'login' ? 'دخول' : x.t === 'print' ? 'طباعة: ' + h(x.q) : 'بحث: ' + h(x.q)}</td><td><small>${h(when(x.at))}</small></td></tr>`).join('')}</tbody></table>`;
+  <h2>سجل الاستخدام <small>(آخر 300)</small></h2><table><tbody>${l.map(x => `<tr><td class="nm">${h(names[x.u] || x.u)}<small>${h(when(x.at))}</small></td><td>${x.t === 'login' ? 'دخول' : x.t === 'print' ? 'طباعة: ' + h(x.q) : 'بحث: ' + h(x.q)}</td></tr>`).join('')}</tbody></table>`;
   $$('#adminBody [data-u]').forEach(b => b.onclick = () => { const x = c[b.dataset.u], it = {}; let moved = 0; for (const [p, v] of Object.entries(x.items)) { if (P[p] !== v.new) moved++; if (P[p] !== v.old) it[p] = { old: P[p], new: v.old }; } const n = Object.keys(it).length; if (!n) return toast('الأسعار راجعة أصلًا'); dlg(`<h2>ترجيع ${n} سعر</h2><p>هيرجعوا للأسعار اللي قبل «${h(x.note)}».</p>${moved ? `<p class="bad">${moved} سعر منهم اتغير تاني بعدها، والترجيع هيلغي التغيير ده كمان.</p>` : ''}`, 'رجّع', async () => { await B.apply(`ترجيع: ${x.note}`.slice(0, 300), it); cache.clear(); toast(`رجع ${n} سعر`); await logTab(); }); });
 }
 /* الطباعة: للأدمن بس */
