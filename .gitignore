@@ -1,0 +1,8 @@
+node_modules/
+demo.html
+*.xlsx
+*.pdf
+*.csv
+*import*.json
+*preview*
+admin-setup.json

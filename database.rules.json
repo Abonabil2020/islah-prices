@@ -1,0 +1,69 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "staff": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid !== $uid && newData.exists() && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+        ".validate": "newData.hasChildren(['name','user','role','active'])",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
+        "user": { ".validate": "newData.isString() && newData.val().length <= 80" },
+        "role": { ".validate": "newData.val() === 'admin' || newData.val() === 'staff'" },
+        "active": { ".validate": "newData.isBoolean()" },
+        "$other": { ".validate": false }
+      }
+    },
+    "catalog": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true",
+      "$id": {
+        ".write": "auth != null && newData.exists() && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+        ".validate": "newData.hasChildren(['n','c','s','p','o'])",
+        "n": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 150" },
+        "c": { ".validate": "newData.isString() && newData.val().length <= 20" },
+        "s": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
+        "p": { ".validate": "newData.isString()" },
+        "o": { ".validate": "newData.isNumber()" },
+        "off": { ".validate": "newData.isBoolean()" },
+        "$other": { ".validate": false }
+      }
+    },
+    "prices": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+      "$pid": {
+        ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true",
+        ".write": "auth != null && newData.exists() && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+        ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000 && newData.parent().parent().child('lastChange').isString() && !root.child('changes').child(newData.parent().parent().child('lastChange').val()).exists() && newData.parent().parent().child('changes').child(newData.parent().parent().child('lastChange').val()).child('items').child($pid).child('new').val() === newData.val()"
+      }
+    },
+    "lastChange": {
+      ".write": "auth != null && newData.exists() && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+      ".validate": "newData.isString() && newData.parent().child('changes').child(newData.val()).exists()"
+    },
+    "changes": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+      "$cid": {
+        ".write": "auth != null && !data.exists() && newData.exists() && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+        ".validate": "newData.hasChildren(['at','by','note']) && newData.child('by').val() === auth.uid && newData.child('at').val() === now && newData.child('note').isString() && newData.child('note').val().length <= 300",
+        "items": {
+          "$pid": {
+            ".validate": "newData.child('new').isNumber() && newData.child('old').val() === root.child('prices').child($pid).val()"
+          }
+        }
+      }
+    },
+    "log": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).child('active').val() === true && root.child('staff').child(auth.uid).child('role').val() === 'admin'",
+      "$id": {
+        ".write": "auth != null && !data.exists() && newData.exists() && root.child('staff').child(auth.uid).child('active').val() === true",
+        ".validate": "newData.hasChildren(['u','at','t']) && newData.child('u').val() === auth.uid && newData.child('at').val() === now",
+        "u": { ".validate": true },
+        "at": { ".validate": true },
+        "t": { ".validate": "newData.isString() && newData.val().length <= 20" },
+        "q": { ".validate": "newData.isString() && newData.val().length <= 100" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

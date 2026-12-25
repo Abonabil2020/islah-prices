@@ -1,0 +1,134 @@
+import * as B from 'backend';
+import { index, find, newPrice, norm } from './search.js';
+import { paper, fit } from './print.js';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const h = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const fmt = n => n == null ? '—' : Number(n).toLocaleString('en-US');
+const when = t => new Date(t).toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const MAX = 15, IDLE = 10 * 60e3;
+let me = null, cat = [], ix = [], sec = '', cart = new Map(), tab = 'find', P = {}, sel = new Set(), names = {}, seq = 0, idle, logT, lastLog = '';
+const cache = new Map();
+const price = async p => { const c = cache.get(p); if (c && Date.now() - c.t < 60e3) return c.v; const v = await B.price(p); cache.set(p, { t: Date.now(), v }); return v; };
+const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(t.k); t.k = setTimeout(() => t.className = '', 3500); };
+const errMsg = e => ({ 'auth/invalid-credential': 'اسم المستخدم أو كلمة السر غلط', 'auth/wrong-password': 'كلمة السر غلط', 'auth/user-not-found': 'اسم المستخدم أو كلمة السر غلط', 'auth/invalid-email': 'اسم المستخدم مكتوب غلط (إنجليزي من غير مسافات)', 'auth/too-many-requests': 'محاولات كتير غلط. استنى شوية وجرب تاني', 'auth/network-request-failed': 'مفيش إنترنت', 'auth/email-already-in-use': 'اسم المستخدم ده موجود قبل كده', 'auth/weak-password': 'كلمة السر ضعيفة' }[e && e.code] || 'حصلت مشكلة وماتمش الحفظ. جرب تاني');
+const busy = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { toast(errMsg(e), 1); } finally { b.disabled = false; } };
+const admin = () => me && me.role === 'admin';
+const sections = () => [...new Set([...cat].sort((a, b) => a.o - b.o).map(x => x.s))];
+
+/* الدخول والخروج */
+function reset() { cat = []; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
+function onUser(u, why) {
+  const was = me && u && me.uid === u.uid && me.role === u.role; me = u;
+  if (was) return;
+  reset();
+  document.body.className = u ? 'in' + (admin() ? ' adm' : '') : 'out';
+  if (!u) { $('#pw').value = ''; if (why) $('#lerr').textContent = 'الحساب ده مش مسموحله يدخل. كلم المدير.'; return; }
+  $('#lerr').textContent = ''; $('#who').textContent = u.name;
+  $('#wm').innerHTML = `<span>${h(u.name)} · ${h(u.user)}</span>`.repeat(60);
+  B.log('login'); poke(); show('find');
+  B.catalog(c => { cat = c; ix = index(c.filter(x => !x.off)); chips(); search(); if (tab === 'prices') prices(); if (tab === 'print') printTab(); }, () => {});
+}
+const poke = () => { clearTimeout(idle); if (me) idle = setTimeout(() => { B.logout(); $('#lerr').textContent = 'خرجنا تلقائي عشان الجهاز كان ساكت'; }, IDLE); };
+['pointerdown', 'keydown', 'scroll'].forEach(e => addEventListener(e, poke, { passive: true, capture: true }));
+let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) hid = Date.now(); else if (me && hid && Date.now() - hid > IDLE) B.logout(); });
+$('#lf').onsubmit = e => { e.preventDefault(); $('#lerr').textContent = ''; const b = $('#lf button'); b.disabled = true; Promise.resolve(B.login($('#us').value, $('#pw').value)).catch(x => $('#lerr').textContent = errMsg(x)).finally(() => b.disabled = false); };
+$('#out').onclick = () => B.logout();
+$('#mypw').onclick = () => { dlg(`<h2>تغيير كلمة السر</h2><label>كلمة السر الحالية<input type="password" id="p0" autocomplete="current-password"></label><label>الجديدة (8 حروف أو أكتر)<input type="password" id="p1" autocomplete="new-password"></label>`, 'حفظ', async () => { if ($('#p1').value.length < 8) return toast('كلمة السر لازم 8 حروف أو أكتر', 1), false; await B.changePw($('#p0').value, $('#p1').value); toast('كلمة السر اتغيرت'); }); };
+
+/* البحث */
+function chips() { $('#chips').innerHTML = ['', ...sections()].map(s => `<button data-s="${h(s)}" class="${s === sec ? 'on' : ''}">${h(s || 'كل الأقسام')}</button>`).join(''); }
+$('#chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; sec = b.dataset.s; chips(); search(); };
+async function search() {
+  const my = ++seq, q = $('#q').value, r = find(ix, q, sec), top = r.slice(0, MAX);
+  $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : r.length > MAX ? `أول ${MAX} نتيجة من ${r.length}. اكتب أكتر عشان تحدد` : `${r.length} نتيجة`;
+  clearTimeout(logT); const key = (sec ? sec + ': ' : '') + q.trim();
+  if (norm(q).length > 1 || (sec && !norm(q))) logT = setTimeout(() => { if (key !== lastLog) { lastLog = key; B.log('search', key); } }, 1500);
+  $('#res').innerHTML = top.map(x => `<li data-id="${h(x.id)}"><div><b><bdi>${h(x.n)}</bdi></b><small>${h(x.s)} · كود <bdi>${h(x.c || '—')}</bdi></small></div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join('');
+  await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
+}
+let deb; $('#q').oninput = () => { clearTimeout(deb); deb = setTimeout(search, 120); };
+$('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
+$('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('li').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
+function drawCart() {
+  if (!cart.size) return $('#cart').innerHTML = '';
+  let t = 0; $('#cart').innerHTML = '<h2>حساب المريض <button id="cc" class="lnk">مسح الكل</button></h2><ul>' + [...cart].map(([id, c]) => { t += c.v * c.n; return `<li data-id="${h(id)}"><bdi>${h(c.x.n)}</bdi><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('') + `</ul><p class="tot">الإجمالي <strong>${fmt(t)}</strong> جنيه</p>`;
+}
+$('#cart').onclick = e => { if (e.target.id === 'cc') { cart.clear(); return drawCart(); } const d = e.target.dataset.d; if (!d) return; const id = e.target.closest('li').dataset.id, c = cart.get(id); c.n += +d; if (c.n < 1) cart.delete(id); drawCart(); };
+
+/* نافذة عامة */
+function dlg(html, ok, fn, wide) { const d = $('#dlg'); d.className = wide ? 'wide' : ''; d.innerHTML = `<form method="dialog">${html}<div class="act"><button type="submit" class="pri">${ok}</button><button type="button" class="sec" id="dx">إلغاء</button></div></form>`; $('#dx').onclick = () => d.close(); d.firstChild.onsubmit = e => { e.preventDefault(); busy(d.querySelector('.pri'), async () => { if (await fn() !== false) d.close(); }); }; d.showModal(); }
+
+/* الإدارة */
+$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) show(t); };
+async function show(t) { tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('#find').hidden = t !== 'find'; $('#adminBody').hidden = t === 'find'; $('#paper').innerHTML = ''; if (t === 'find') { cache.clear(); search(); return; } $('#adminBody').innerHTML = '<p class="hint">بيحمّل…</p>'; try { await ({ prices, staff, log: logTab, print: printTab })[t](); } catch { $('#adminBody').innerHTML = '<p class="hint">ماقدرناش نحمّل. افتح الصفحة تاني.</p>'; } }
+let fq = '', fs = '';
+async function prices() {
+  P = await B.allPrices(); if (tab !== 'prices') return;
+  if (!cat.length) { $('#adminBody').innerHTML = '<div class="card"><h2>اللايحة فاضية</h2><p>اختار ملف اللايحة اللي استلمته (prices-import.json). الأسعار بتروح لقاعدة البيانات المقفولة على طول.</p><input type="file" id="imp" accept=".json"></div>'; $('#imp').onchange = importFile; return; }
+  $('#adminBody').innerHTML = `<div class="bar"><input id="fq" type="search" placeholder="فلتر بالاسم أو الكود" value="${h(fq)}"><select id="fs"><option value="">كل الأقسام</option>${sections().map(s => `<option ${s === fs ? 'selected' : ''}>${h(s)}</option>`).join('')}</select><button class="sec" id="nw">خدمة جديدة</button></div>
+  <div class="bulk"><b id="cnt"></b><select id="bk"><option value="pct+">زيادة %</option><option value="pct-">تخفيض %</option><option value="amt+">زيادة مبلغ</option><option value="amt-">تخفيض مبلغ</option><option value="set">سعر ثابت</option></select><input id="bv" type="number" min="0" step="any" inputmode="decimal" placeholder="القيمة" aria-label="القيمة"><label>تقريب لأقرب <select id="bs"><option>1</option><option selected>5</option><option>10</option></select></label><button class="pri" id="bp">مراجعة قبل الحفظ</button></div>
+  <table id="pt"><thead><tr><th><input type="checkbox" id="all" aria-label="تحديد الكل"></th><th>الخدمة</th><th>الكود</th><th>السعر</th><th></th></tr></thead><tbody></tbody></table>`;
+  $('#fq').oninput = () => { fq = $('#fq').value; rows(); }; $('#fs').onchange = () => { fs = $('#fs').value; rows(); };
+  $('#nw').onclick = () => edit(null); $('#bp').onclick = preview;
+  $('#all').onchange = e => { view().forEach(x => e.target.checked ? sel.add(x.id) : sel.delete(x.id)); rows(); };
+  $('#pt tbody').onclick = e => { const id = e.target.closest('tr')?.dataset.id; if (!id) return; if (e.target.matches('.ed')) return edit(cat.find(x => x.id === id)); if (e.target.matches('input')) { e.target.checked ? sel.add(id) : sel.delete(id); count(); } };
+  rows();
+}
+const view = () => { const l = [...cat].sort((a, b) => a.o - b.o); return norm(fq) ? find(index(l), fq, fs) : l.filter(x => !fs || x.s === fs); };
+function rows() { $('#pt tbody').innerHTML = view().map(x => `<tr data-id="${h(x.id)}" class="${x.off ? 'off' : ''}"><td><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} aria-label="تحديد"></td><td><bdi>${h(x.n)}</bdi><small>${h(x.s)}${x.off ? ' · موقوفة' : ''}</small></td><td><bdi>${h(x.c)}</bdi></td><td class="num">${fmt(P[x.p])}</td><td><button class="lnk ed">تعديل</button></td></tr>`).join(''); count(); }
+function count() { const v = view(); $('#cnt').textContent = `${sel.size} متحددة`; $('#all').checked = v.length > 0 && v.every(x => sel.has(x.id)); }
+function preview() {
+  const kind = $('#bk').value, val = parseFloat($('#bv').value), step = +$('#bs').value, label = $('#bk').selectedOptions[0].text;
+  if (!sel.size) return toast('علّم على الخدمات الأول', 1); if (!(val > 0)) return toast('اكتب القيمة', 1); if (kind === 'pct-' && val > 100) return toast('التخفيض مايزيدش عن 100%', 1);
+  const g = {}; cat.filter(x => sel.has(x.id)).sort((a, b) => a.o - b.o).forEach(x => { (g[x.p] ||= []).push(x); });
+  const L = Object.entries(g).map(([p, xs]) => ({ p, xs, old: P[p], nw: newPrice(P[p], kind, val, step), oth: [...new Set(cat.filter(c => c.p === p && !sel.has(c.id)).map(c => c.s))] }));
+  const same = L.filter(l => l.nw === l.old).length, zero = L.filter(l => l.nw === 0).length;
+  dlg(`<h2>${h(label)} ${h(val)}: ${L.length} سعر</h2><p class="hint">شيل العلامة من أي خدمة مش عاوز تغيرها.${same ? ` <b>${same} سعر مش هيتغير بسبب التقريب.</b>` : ''}${zero ? ` <b class="bad">${zero} سعر هيبقى صفر!</b>` : ''}</p><div class="scroll"><table><thead><tr><th></th><th>الخدمة</th><th>القديم</th><th>الجديد</th></tr></thead><tbody>${L.map((l, i) => `<tr><td><input type="checkbox" data-i="${i}" ${l.nw === l.old ? 'disabled' : 'checked'} aria-label="تغيير"></td><td><bdi>${h(l.xs[0].n)}</bdi><small>${h(l.xs.map(x => x.s).join('، '))}${l.oth.length ? `<br>السعر مشترك، هيتغير كمان في: ${h(l.oth.join('، '))}` : ''}</small></td><td class="num">${fmt(l.old)}</td><td class="num new">${fmt(l.nw)}</td></tr>`).join('')}</tbody></table></div>`, 'تأكيد وحفظ', async () => {
+    const it = {}; $$('#dlg input[data-i]:checked').forEach(c => { const l = L[c.dataset.i]; it[l.p] = { old: l.old, new: l.nw }; }); const n = Object.keys(it).length;
+    if (!n) return toast('مفيش حاجة متعلمة', 1), false;
+    await B.apply(`${label} ${val} على ${n} سعر`, it); sel.clear(); cache.clear(); toast(`اتحفظ. ${n} سعر اتغير`); await prices();
+  }, 1);
+}
+function edit(x) {
+  const sh = x ? cat.filter(c => c.p === x.p && c.id !== x.id) : [];
+  dlg(`<h2>${x ? 'تعديل خدمة' : 'خدمة جديدة'}</h2><label>الاسم<input id="en" value="${h(x?.n)}"></label><label>الكود<input id="ec" value="${h(x?.c)}"></label><label>القسم<input id="es" list="sl" value="${h(x?.s ?? fs)}"><datalist id="sl">${sections().map(s => `<option value="${h(s)}">`).join('')}</datalist></label><label>السعر<input id="ep" type="number" min="0" step="any" value="${x ? h(P[x.p]) : ''}"></label>${sh.length ? `<p class="hint">السعر مشترك مع: ${h(sh.map(c => c.s).join('، '))}</p>` : ''}${x ? `<label class="ck"><input type="checkbox" id="eo" ${x.off ? 'checked' : ''}> موقوفة (ماتظهرش في البحث)</label>` : ''}`, 'حفظ', async () => {
+    const n = $('#en').value.trim(), c = $('#ec').value.trim(), s = $('#es').value.trim(), p = parseFloat($('#ep').value);
+    if (!n || !s || !(p >= 0)) return toast('الاسم والقسم والسعر مطلوبين', 1), false;
+    const id = x ? x.id : B.newId(), pid = x ? x.p : 'p' + id, old = x ? P[pid] : null, it = p !== old ? { [pid]: { ...(old != null ? { old } : {}), new: p } } : {};
+    const off = x ? $('#eo').checked : false, o = x ? x.o : Math.max(0, ...cat.filter(k => k.s === s).map(k => k.o), ...(cat.some(k => k.s === s) ? [] : cat.map(k => k.o))) + 0.001;
+    await B.apply((x ? 'تعديل: ' : 'إضافة: ') + n, it, { [id]: { n, c, s, p: pid, o, ...(off ? { off } : {}) } }); cache.clear(); toast('اتحفظ'); await prices();
+  });
+}
+async function importFile(e) {
+  let d; try { d = JSON.parse(await e.target.files[0].text()); if (!d.catalog || !d.prices) throw 0; } catch { return toast('الملف ده مش ملف اللايحة', 1); }
+  const n = Object.keys(d.catalog).length, it = {}; for (const p in d.prices) it[p] = { new: d.prices[p] };
+  dlg(`<h2>إدخال اللايحة</h2><p>${n} خدمة في ${new Set(Object.values(d.catalog).map(x => x.s)).size} قسم.</p>`, 'إدخال', async () => { await B.apply(`إدخال اللايحة: ${n} خدمة`, it, d.catalog); toast('اللايحة دخلت'); await prices(); });
+}
+async function staff() {
+  const l = await B.staff(); if (tab !== 'staff') return;
+  $('#adminBody').innerHTML = `<div class="bar"><button class="pri" id="ns">موظف جديد</button></div><table><thead><tr><th>الاسم</th><th>المستخدم</th><th>الصلاحية</th><th></th></tr></thead><tbody>${l.map(s => `<tr class="${s.active ? '' : 'off'}"><td>${h(s.name)}</td><td><bdi>${h(s.user)}</bdi></td><td>${s.role === 'admin' ? 'أدمن' : 'بحث بس'}${s.active ? '' : ' · موقوف'}</td><td>${s.id === me.uid ? 'إنت' : `<button class="lnk" data-id="${h(s.id)}">${s.active ? 'إيقاف' : 'تفعيل'}</button>`}</td></tr>`).join('')}</tbody></table><p class="hint">لو موظف نسي كلمة السر: أوقف حسابه القديم واعمله اسم مستخدم جديد.</p>`;
+  $('#adminBody tbody').onclick = e => { const s = l.find(x => x.id === e.target.dataset.id); if (!s) return; busy(e.target, async () => { await B.setStaff(s.id, { name: s.name, user: s.user, role: s.role, active: !s.active }); toast(s.active ? 'الحساب اتوقف' : 'الحساب اتفعّل'); await staff(); }); };
+  $('#ns').onclick = () => dlg(`<h2>موظف جديد</h2><label>الاسم<input id="sn"></label><label>اسم المستخدم (إنجليزي)<input id="su" dir="ltr" autocomplete="off"></label><label>كلمة السر (8 حروف أو أكتر)<input id="sp" dir="ltr" autocomplete="off"></label><label>الصلاحية<select id="sr"><option value="staff">بحث بس</option><option value="admin">أدمن: يعدل الأسعار والموظفين</option></select></label>`, 'إضافة', async () => {
+    const v = { name: $('#sn').value.trim(), user: $('#su').value.trim().toLowerCase(), pw: $('#sp').value, role: $('#sr').value };
+    if (!v.name || !/^[a-z0-9._-]{3,}$/.test(v.user)) return toast('اكتب الاسم، واسم مستخدم إنجليزي 3 حروف أو أكتر', 1), false; if (v.pw.length < 8) return toast('كلمة السر لازم 8 حروف أو أكتر', 1), false;
+    await B.addStaff(v); toast('الموظف اتضاف'); await staff();
+  });
+}
+async function logTab() {
+  const [c, l, s] = await Promise.all([B.changes(), B.logs(), B.staff()]); if (tab !== 'log') return; P = await B.allPrices(); names = Object.fromEntries(s.map(x => [x.id, x.name]));
+  const nm = p => cat.find(x => x.p === p)?.n || p;
+  $('#adminBody').innerHTML = `<h2>تغييرات الأسعار</h2>${c.length ? c.map((x, i) => { const it = Object.entries(x.items || {}), und = it.length && it.every(([, v]) => v.old != null); return `<details class="card"><summary><b>${h(x.note)}</b><small>${h(names[x.by] || '')} · ${h(when(x.at))}</small></summary>${it.length ? `<table><tbody>${it.map(([p, v]) => `<tr><td><bdi>${h(nm(p))}</bdi></td><td class="num">${fmt(v.old)}</td><td class="num new">${fmt(v.new)}</td></tr>`).join('')}</tbody></table>` : ''}${und ? `<button class="sec" data-u="${i}">رجّع الأسعار القديمة</button>` : ''}</details>`; }).join('') : '<p class="hint">مفيش تغييرات لسه</p>'}
+  <h2>سجل الاستخدام <small>(آخر 300)</small></h2><table><tbody>${l.map(x => `<tr><td>${h(names[x.u] || x.u)}</td><td>${x.t === 'login' ? 'دخول' : x.t === 'print' ? 'طباعة: ' + h(x.q) : 'بحث: ' + h(x.q)}</td><td><small>${h(when(x.at))}</small></td></tr>`).join('')}</tbody></table>`;
+  $$('#adminBody [data-u]').forEach(b => b.onclick = () => { const x = c[b.dataset.u], it = {}; let moved = 0; for (const [p, v] of Object.entries(x.items)) { if (P[p] !== v.new) moved++; if (P[p] !== v.old) it[p] = { old: P[p], new: v.old }; } const n = Object.keys(it).length; if (!n) return toast('الأسعار راجعة أصلًا'); dlg(`<h2>ترجيع ${n} سعر</h2><p>هيرجعوا للأسعار اللي قبل «${h(x.note)}».</p>${moved ? `<p class="bad">${moved} سعر منهم اتغير تاني بعدها، والترجيع هيلغي التغيير ده كمان.</p>` : ''}`, 'رجّع', async () => { await B.apply(`ترجيع: ${x.note}`.slice(0, 300), it); cache.clear(); toast(`رجع ${n} سعر`); await logTab(); }); });
+}
+/* الطباعة: للأدمن بس */
+let ps = '';
+async function printTab() {
+  const pr = await B.allPrices(); if (tab !== 'print') return; P = pr;
+  $('#adminBody').innerHTML = `<div class="bar"><select id="ps" aria-label="اللايحة"><option value="">اللايحة كلها</option>${sections().map(s => `<option ${s === ps ? 'selected' : ''}>${h(s)}</option>`).join('')}</select>${B.demo ? '' : '<button class="pri" id="pp">طباعة أو حفظ PDF</button>'}</div><p class="hint">${B.demo ? 'دي معاينة. زرار الطباعة بيظهر في نسخة الموظفين، لأن Claude بيمنع الطباعة من جوه الصفحة.' : 'اختار ورق A4 ومن غير هوامش. كل طباعة بتتسجل في السجل.'}</p>`;
+  const draw = async () => { ps = $('#ps').value; const f = `أسعار يوم ${new Date().toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' })} · طباعة: ${me.name}`; $('#paper').innerHTML = paper(cat, P, ps, f, h); await Promise.all(['700', '800'].map(w => document.fonts.load(w + ' 12px Taj', 'سعر 1a'))).catch(() => {}); fit($('#paper')); };
+  $('#ps').onchange = draw; if (!B.demo) $('#pp').onclick = async () => { await printTab(); print(); }; await draw();
+}
+addEventListener('beforeprint', () => { if (admin() && tab === 'print') B.log('print', ps || 'اللايحة كلها'); });
+if (B.demo) $('#demo').hidden = false;
+B.init(onUser).catch(() => { document.body.className = 'out'; $('#lerr').textContent = 'السيستم لسه مش متوصل بقاعدة البيانات (config.js)'; });
