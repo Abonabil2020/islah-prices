@@ -9,13 +9,17 @@ const near = (a, b) => { // فرق حرف واحد
   let j = 0; while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
   return Math.max(a.length, b.length) - i - j <= 1;
 };
-export const index = list => list.map(x => ({ x, n: norm(x.n), words: norm(x.n).split(' ').map(bare), sw: norm(x.s).split(' ').map(bare), c: norm(x.c) }));
+// الاسم ممكن يبقى: عربي · إنجليزي · وضع الأشعة. والكود ممكن يبقى: يمين / يسار
+export const parts = x => { const [ar, en = '', view = ''] = String(x.n).split(' · '); return { ar, en, view }; };
+export const codes = x => String(x.c || '').split(' / ').filter(Boolean);
+const ALSO = { 'الأشعة التليفزيونية': 'سونار تلفزيون', 'الأشعة العادية': 'xray ray' };
+export const index = list => list.map(x => ({ x, n: norm(x.n), words: norm(x.n).split(' ').map(bare), sw: norm(x.s + ' ' + (ALSO[x.s] || '')).split(' ').map(bare), c: codes(x).map(norm) }));
 export function find(ix, q, section) {
   const nq = norm(q), toks = nq.split(' ').filter(Boolean).map(bare);
   const pool = section ? ix.filter(e => e.x.s === section) : ix;
   if (!toks.length) return section ? pool.map(e => e.x) : [];
   const run = fuzzy => pool.map(e => {
-    if (e.c === nq) return [1000, e.x];
+    if (e.c.includes(nq)) return [1000, e.x];
     let sc = e.n === nq ? 200 : e.n.replace(/ \d+$/, '') === nq ? 100 : e.n.startsWith(nq) ? 50 : 0;
     for (const t of toks) {
       if (e.words.includes(t)) sc += 12;

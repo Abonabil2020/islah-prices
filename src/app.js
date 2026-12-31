@@ -1,5 +1,5 @@
 import * as B from 'backend';
-import { index, find, newPrice, norm } from './search.js';
+import { index, find, newPrice, norm, parts, codes } from './search.js';
 import { paper, fit, color } from './print.js';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -49,10 +49,19 @@ function search() {
   if (norm(q).length > 1 || (sec && !norm(q))) logT = setTimeout(() => { if (key !== lastLog) { lastLog = key; B.log('search', key); } }, 1500);
   $('#res').innerHTML = ''; return more();
 }
+const label = x => { const p = parts(x); return p.ar + (p.view ? ' · ' + p.view : ''); };
+const code = x => { const c = codes(x); return c.length === 2 ? `<span class="rl"><small>يمين</small><bdi>${h(c[0])}</bdi></span> <span class="rl"><small>يسار</small><bdi>${h(c[1])}</bdi></span>` : `<small>كود</small><bdi>${h(x.c)}</bdi>`; };
+const same = (a, b) => a && b && a.s === b.s && parts(a).view && parts(b).view && parts(a).ar === parts(b).ar;
+const cost = x => `<strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button>`;
+const row = x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? code(x) : '<small>بدون كود</small>'}</span><div><b><bdi>${h(parts(x).ar)}</bdi></b>${parts(x).en ? `<small class="en"><bdi>${h(parts(x).en)}</bdi></small>` : ''}${sec ? '' : `<small class="sn">${h(x.s)}</small>`}</div>${cost(x)}</li>`;
+// كارت واحد للأشعة، وجواه كل وضع بكوده وسعره
+const card = l => `<li class="xr" style="--c:${color(l[0].s)}"><div class="xh"><b><bdi>${h(parts(l[0]).ar)}</bdi></b><small class="en"><bdi>${h(parts(l[0]).en)}</bdi></small>${sec ? '' : `<small class="sn">${h(l[0].s)}</small>`}</div><div class="xv">${l.map(x => `<div class="xc" data-id="${h(x.id)}"><em>${h(parts(x).view)}</em><span class="cx">${code(x)}</span>${cost(x)}</div>`).join('')}</div></li>`;
 // كل دفعة 15: أسعار الدفعة بس هي اللي بتتقري من القاعدة
 async function more() {
-  const my = seq, top = found.slice(shown, shown + MAX); shown += top.length;
-  $('#res').insertAdjacentHTML('beforeend', top.map(x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? `<small>كود</small><bdi>${h(x.c)}</bdi>` : '<small>بدون كود</small>'}</span><div><b><bdi>${h(x.n)}</bdi></b>${sec ? '' : `<small class="sn">${h(x.s)}</small>`}</div><strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button></li>`).join(''));
+  let end = Math.min(shown + MAX, found.length); while (same(found[end - 1], found[end])) end++;
+  const my = seq, top = found.slice(shown, end); shown = end;
+  const gs = []; top.forEach(x => same(gs.at(-1)?.[0], x) ? gs.at(-1).push(x) : gs.push([x]));
+  $('#res').insertAdjacentHTML('beforeend', gs.map(l => parts(l[0]).view ? card(l) : row(l[0])).join(''));
   $('#more').hidden = shown >= found.length; $('#more').textContent = `ظاهر ${shown} من ${found.length}`;
   eye.unobserve($('#more')); eye.observe($('#more'));
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
@@ -64,10 +73,10 @@ let upTo = 0, upAt = 0;
 $('#up').onclick = () => { const from = Date.now() - upAt < 700 ? Math.min(upTo, scrollY) : scrollY; upAt = Date.now(); upTo = Math.max(0, from - (innerHeight - 200)); scrollTo({ top: upTo, behavior: 'smooth' }); };
 let deb; $('#q').oninput = () => { clearTimeout(deb); deb = setTimeout(search, 120); };
 $('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
-$('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('li').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
+$('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('[data-id]').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
 function drawCart() {
   if (!cart.size) { $('#cart').className = ''; return $('#cart').innerHTML = ''; }
-  let t = 0, n = 0; const li = [...cart].map(([id, c]) => { t += c.v * c.n; n += c.n; return `<li data-id="${h(id)}"><span><bdi>${h(c.x.n)}</bdi>${c.x.c ? `<small>كود <b>${h(c.x.c)}</b></small>` : ''}</span><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('');
+  let t = 0, n = 0; const li = [...cart].map(([id, c]) => { t += c.v * c.n; n += c.n; return `<li data-id="${h(id)}"><span><bdi>${h(label(c.x))}</bdi>${c.x.c ? `<small>${codes(c.x).length === 2 ? `يمين <b>${h(codes(c.x)[0])}</b> · يسار <b>${h(codes(c.x)[1])}</b>` : `كود <b>${h(c.x.c)}</b>`}</small>` : ''}</span><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('');
   $('#cart').innerHTML = `<button class="ch" aria-label="تفاصيل الحساب"><span>حساب المريض<small>${n} خدمة</small></span><b class="tot">${fmt(t)}</b><i>▲</i></button><div class="cb"><ul>${li}</ul><button id="cc" class="lnk">مسح الكل</button></div>`;
 }
 $('#cart').onclick = e => { if (e.target.closest('.ch')) return $('#cart').classList.toggle('open'); if (e.target.id === 'cc') { cart.clear(); return drawCart(); } const d = e.target.dataset.d; if (!d) return; const id = e.target.closest('li').dataset.id, c = cart.get(id); c.n += +d; if (c.n < 1) cart.delete(id); drawCart(); };
@@ -82,12 +91,12 @@ let fq = '', fs = '';
 async function prices() {
   P = await B.allPrices(); if (tab !== 'prices') return;
   if (!cat.length) { $('#adminBody').innerHTML = '<div class="card"><h2>اللايحة فاضية</h2><p>اختار ملف اللايحة اللي استلمته (prices-import.json). الأسعار بتروح لقاعدة البيانات المقفولة على طول.</p><input type="file" id="imp" accept=".json"></div>'; $('#imp').onchange = importFile; return; }
-  $('#adminBody').innerHTML = `<div class="bar fl"><input id="fq" type="search" placeholder="فلتر بالاسم أو الكود" value="${h(fq)}"><select id="fs" aria-label="القسم"><option value="">كل الأقسام</option>${sections().map(s => `<option ${s === fs ? 'selected' : ''}>${h(s)}</option>`).join('')}</select><button class="sec" id="nw">+ خدمة</button></div>
+  $('#adminBody').innerHTML = `<div class="bar fl"><input id="fq" type="search" placeholder="فلتر بالاسم أو الكود" value="${h(fq)}"><select id="fs" aria-label="القسم"><option value="">كل الأقسام</option>${sections().map(s => `<option ${s === fs ? 'selected' : ''}>${h(s)}</option>`).join('')}</select><button class="sec" id="nw">+ خدمة</button><label class="sec up">إضافة من ملف<input type="file" id="imp" accept=".json" hidden></label></div>
   <label class="allr"><input type="checkbox" id="all"><span id="alt"></span></label>
   <table id="pt"><tbody></tbody></table>
   <div class="bulk" id="bulk" hidden><div class="bt"><b id="cnt"></b><button class="lnk" id="bx">إلغاء التحديد</button></div><select id="bk" aria-label="نوع التغيير"><option value="pct+">زيادة %</option><option value="pct-">تخفيض %</option><option value="amt+">زيادة مبلغ</option><option value="amt-">تخفيض مبلغ</option><option value="set">سعر ثابت</option></select><input id="bv" type="number" min="0" step="any" inputmode="decimal" placeholder="القيمة" aria-label="القيمة"><select id="bs" aria-label="التقريب"><option value="1">تقريب لجنيه</option><option value="5" selected>تقريب لـ 5</option><option value="10">تقريب لـ 10</option></select><button class="pri" id="bp">مراجعة قبل الحفظ</button></div>`;
   $('#fq').oninput = () => { fq = $('#fq').value; rows(); }; $('#fs').onchange = () => { fs = $('#fs').value; rows(); };
-  $('#nw').onclick = () => edit(null); $('#bp').onclick = preview;
+  $('#imp').onchange = importFile; $('#nw').onclick = () => edit(null); $('#bp').onclick = preview;
   $('#all').onchange = e => { view().forEach(x => e.target.checked ? sel.add(x.id) : sel.delete(x.id)); rows(); };
   $('#bx').onclick = () => { sel.clear(); rows(); };
   $('#pt tbody').onclick = e => {
@@ -105,7 +114,7 @@ function rows() {
   $('#pt tbody').innerHTML = view().map(x => {
     const hd = grouped && x.s !== last ? `<tr class="sh" data-sec="${h(x.s)}"><td><input type="checkbox" aria-label="تحديد القسم"></td><th colspan="3">${h(x.s)}</th></tr>` : ''; last = x.s;
     const sub = [grouped ? '' : h(x.s), x.c ? `<span class="cp" style="--c:${color(x.s)}">كود <bdi>${h(x.c)}</bdi></span>` : '', x.off ? 'موقوفة' : ''].filter(Boolean).join(' · ');
-    return `${hd}<tr data-id="${h(x.id)}" class="${x.off ? 'off' : ''}"><td><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} aria-label="تحديد"></td><td class="nm"><bdi>${h(x.n)}</bdi>${sub ? `<small>${sub}</small>` : ''}</td><td class="num">${fmt(P[x.p])}</td><td class="ac"><button class="sec ed">تعديل</button></td></tr>`;
+    return `${hd}<tr data-id="${h(x.id)}" class="${x.off ? 'off' : ''}"><td><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} aria-label="تحديد"></td><td class="nm"><bdi>${h(label(x))}</bdi>${sub ? `<small>${sub}</small>` : ''}</td><td class="num">${fmt(P[x.p])}</td><td class="ac"><button class="sec ed">تعديل</button></td></tr>`;
   }).join(''); count();
 }
 function count() {
@@ -137,8 +146,11 @@ function edit(x) {
 }
 async function importFile(e) {
   let d; try { d = JSON.parse(await e.target.files[0].text()); if (!d.catalog || !d.prices) throw 0; } catch { return toast('الملف ده مش ملف اللايحة', 1); }
+  e.target.value = '';
+  const dup = Object.keys(d.catalog).filter(i => cat.some(x => x.id === i)).length + Object.keys(d.prices).filter(p => P[p] != null).length;
+  if (dup) return toast('الملف ده دخل قبل كده. مفيش حاجة اتغيرت', 1);
   const n = Object.keys(d.catalog).length, it = {}; for (const p in d.prices) it[p] = { new: d.prices[p] };
-  dlg(`<h2>إدخال اللايحة</h2><p>${n} خدمة في ${new Set(Object.values(d.catalog).map(x => x.s)).size} قسم.</p>`, 'إدخال', async () => { await B.apply(`إدخال اللايحة: ${n} خدمة`, it, d.catalog); toast('اللايحة دخلت'); await prices(); });
+  dlg(`<h2>إدخال اللايحة</h2><p>${n} خدمة في ${new Set(Object.values(d.catalog).map(x => x.s)).size} قسم: ${h([...new Set(Object.values(d.catalog).map(x => x.s))].slice(0, 4).join('، '))}.</p>${cat.length ? '<p class="hint">إضافة بس. الخدمات والأسعار الموجودة مش هتتغير.</p>' : ''}`, 'إدخال', async () => { await B.apply(`إدخال اللايحة: ${n} خدمة`, it, d.catalog); toast('اللايحة دخلت'); await prices(); });
 }
 async function staff() {
   const l = await B.staff(); if (tab !== 'staff') return;
