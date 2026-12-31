@@ -1,6 +1,7 @@
 import * as B from 'backend';
 import { index, find, newPrice, norm, parts, codes } from './search.js';
 import { icon } from './icons.js';
+import { film, isX, region, regions, split } from './film.js';
 import { paper, fit, color, DENTAL, dental } from './print.js';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -18,7 +19,7 @@ const canPrint = () => admin() || !!me && me.print === true;
 const sections = () => [...new Set([...cat].sort((a, b) => a.o - b.o).map(x => x.s))];
 
 /* الدخول والخروج */
-function reset() { cat = []; open = false; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#home', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
+function reset() { cat = []; open = false; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; reg = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#home', '#film', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
 function onUser(u, why) {
   const was = me && u && me.uid === u.uid && me.role === u.role && !!me.print === !!u.print; me = u;
   if (was) return;
@@ -58,11 +59,15 @@ function home() {
   const rest = all.filter(s => s !== kashf && !(many && dental(s)) && !(rays.length > 1 && rad(s)));
   return `${top ? `<div class="ht">${top}</div>` : ''}<div class="hg">${rest.map(s => tile(s)).join('')}</div>`;
 }
-const pick = e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset.s; open = s === DENTAL ? sec !== DENTAL || !open : dental(s); sec = s; chips(); search(); const el = s === DENTAL && !open ? null : $('#chips .on'); if (el) { const c = $('#chips'), k = innerWidth < 900; if (k) { const a = el.getBoundingClientRect(), z = c.getBoundingClientRect(); c.scrollLeft += s === DENTAL ? a.right - z.right + 12 : (a.left + a.right - z.left - z.right) / 2; } else if (el.offsetTop < c.scrollTop || el.offsetTop + el.offsetHeight > c.scrollTop + c.clientHeight) c.scrollTop = el.offsetTop - 60; } };
+const pick = e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset.s; open = s === DENTAL ? sec !== DENTAL || !open : dental(s); sec = s; reg = ''; chips(); search(); const el = s === DENTAL && !open ? null : $('#chips .on'); if (el) { const c = $('#chips'), k = innerWidth < 900; if (k) { const a = el.getBoundingClientRect(), z = c.getBoundingClientRect(); c.scrollLeft += s === DENTAL ? a.right - z.right + 12 : (a.left + a.right - z.left - z.right) / 2; } else if (el.offsetTop < c.scrollTop || el.offsetTop + el.offsetHeight > c.scrollTop + c.clientHeight) c.scrollTop = el.offsetTop - 60; } };
 $('#chips').onclick = $('#home').onclick = pick;
 let found = [], shown = 0;
 function search() {
-  const q = $('#q').value, r = find(ix, q, sec === DENTAL ? dental : sec); seq++; found = r; shown = 0;
+  const q = $('#q').value, R = regions(sec), hit = find(ix, q, sec === DENTAL ? dental : sec), cnt = i => hit.filter(x => region(x) === i).length;
+  if (reg !== '' && norm(q)) reg = '';
+  const r = !R.length ? hit : reg !== '' ? hit.filter(x => region(x) === reg) : norm(q) ? hit : hit.map((x, i) => [region(x), i, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(a => a[2]); seq++; last = -1;
+  { const on = !!R.length && !norm(q); $('#film').classList.toggle('go', on && filmed !== sec); filmed = on ? sec : ''; }
+  $('.rs').classList.toggle('ray', !!R.length && !norm(q)); $('.rs').classList.toggle('xs', isX(sec)); $('#film').innerHTML = R.length && !norm(q) ? film(sec, reg, cnt, h) : ''; found = r; shown = 0;
   scrollTo(0, 0);
   $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : `${r.length} ${norm(q) ? 'نتيجة' : 'خدمة'}`;
   $('#sect').textContent = sec; $('#sect').style.setProperty('--c', color(sec)); $('#sect').hidden = !sec;
@@ -73,34 +78,43 @@ function search() {
   $('#res').innerHTML = ''; return more();
 }
 const label = x => { const p = parts(x); return p.ar + (p.view ? ' · ' + p.view : ''); };
-const code = x => { const c = codes(x); return c.length === 2 ? `<span class="rl"><small>يمين</small><bdi>${h(c[0])}</bdi></span> <span class="rl"><small>يسار</small><bdi>${h(c[1])}</bdi></span>` : `<small>كود</small><bdi>${h(x.c)}</bdi>`; };
+const code = x => { const c = codes(x); return c.length === 2 ? `<span class="rl r"><small>يمين</small><bdi>${h(c[0])}</bdi></span> <span class="rl l"><small>يسار</small><bdi>${h(c[1])}</bdi></span>` : `<small>كود</small><bdi>${h(x.c)}</bdi>`; };
 const same = (a, b) => a && b && a.s === b.s && parts(a).view && parts(b).view && parts(a).ar === parts(b).ar;
 const cost = x => `<strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button>`;
 const row = x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? code(x) : '<small>بدون كود</small>'}</span><div><b><bdi>${h(parts(x).ar)}</bdi></b>${parts(x).en ? `<small class="en"><bdi>${h(parts(x).en)}</bdi></small>` : ''}${sec && sec !== DENTAL ? '' : `<small class="sn">${h(x.s)}</small>`}</div>${cost(x)}</li>`;
-// كارت واحد للأشعة، وجواه كل وضع بكوده وسعره
-const card = l => `<li class="xr" style="--c:${color(l[0].s)}"><div class="xh"><b><bdi>${h(parts(l[0]).ar)}</bdi></b><small class="en"><bdi>${h(parts(l[0]).en)}</bdi></small>${sec && sec !== DENTAL ? '' : `<small class="sn">${h(l[0].s)}</small>`}</div><div class="xv">${l.map(x => `<div class="xc" data-id="${h(x.id)}"><em>${h(parts(x).view)}</em><span class="cx">${code(x)}</span>${cost(x)}</div>`).join('')}</div></li>`;
+// كروت الأشعة: اسم العضو كبير، ولون المنطقة، وكل وضع بكوده وسعره
+const tone = x => regions(x.s)[region(x)]?.[1] || color(x.s);
+const who = x => { const [a, b] = split(parts(x).ar), where = sec ? '' : `<small class="sn">${h(x.s)}</small>`; return `<div class="xh"><b><bdi>${a ? `<small>${h(a)} </small>` : ''}${h(b)}</bdi></b><small class="en"><bdi>${h(parts(x).en)}</bdi></small>${where}</div>`; };
+const bars = v => { const n = parseInt(v) || (v === 'وضعين' ? 2 : 1); return `<u aria-hidden="true">${'<s></s>'.repeat(Math.min(n, 9))}</u>`; };
+const card = l => `<li class="xr" style="--c:${tone(l[0])}">${who(l[0])}<div class="xv n${l.length}">${l.map(x => `<div class="xc" data-id="${h(x.id)}"><em>${h(parts(x).view)}${bars(parts(x).view)}</em>${cost(x)}<span class="cx">${code(x)}</span></div>`).join('')}</div></li>`;
+const scan = x => `<li class="xu" data-id="${h(x.id)}" style="--c:${tone(x)}">${who(x)}<div class="xp"><span class="cx">${x.c ? code(x) : '<small>بدون كود</small>'}</span>${cost(x)}</div></li>`;
+let reg = '', last = -1, filmed = '';
+const draw = l => { const x = l[0], i = region(x), g = grouped() && i !== last ? regions(sec)[last = i] : null; return (g ? `<li class="xg" style="--c:${g[1]}"><h3>${h(g[0])}</h3>${reg === '' ? '' : '<button class="all">عرض الكل</button>'}</li>` : '') + (parts(x).view ? card(l) : regions(x.s).length ? scan(x) : row(x)); };
+const grouped = () => regions(sec).length && !norm($('#q').value);
+function toReg(v) { reg = v; search(); const f = $('#film'), side = getComputedStyle(f).position === 'sticky'; if (v !== '' && !side) $('#res').scrollIntoView(); }
+$('#film').onclick = e => { const b = e.target.closest('[data-r]'); if (b) toReg(b.dataset.r === '' || +b.dataset.r === reg ? '' : +b.dataset.r); };
 // كل دفعة 15: أسعار الدفعة بس هي اللي بتتقري من القاعدة
 async function more() {
   let end = Math.min(shown + MAX, found.length); while (same(found[end - 1], found[end])) end++;
   const my = seq, top = found.slice(shown, end); shown = end;
   const gs = []; top.forEach(x => same(gs.at(-1)?.[0], x) ? gs.at(-1).push(x) : gs.push([x]));
-  $('#res').insertAdjacentHTML('beforeend', gs.map(l => parts(l[0]).view ? card(l) : row(l[0])).join(''));
+  $('#res').insertAdjacentHTML('beforeend', gs.map(draw).join(''));
   $('#more').hidden = shown >= found.length; $('#more').textContent = `ظاهر ${shown} من ${found.length}`;
   eye.unobserve($('#more')); eye.observe($('#more'));
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
 }
-const eye = new IntersectionObserver(l => { if (l.at(-1).isIntersecting && !$('#more').hidden) more(); });
+const eye = new IntersectionObserver(l => { if (l.at(-1).isIntersecting && !$('#more').hidden) more(); }, { rootMargin: '500px' });
 addEventListener('scroll', () => { $('#up').hidden = scrollY < 200; }, { passive: true });
 // كل ضغطة بتطلع شاشة واحدة، والضغطات السريعة بتتجمع
 let upTo = 0, upAt = 0;
 $('#up').onclick = () => { const from = Date.now() - upAt < 700 ? Math.min(upTo, scrollY) : scrollY; upAt = Date.now(); upTo = Math.max(0, from - (innerHeight - 200)); scrollTo({ top: upTo, behavior: 'smooth' }); };
 // الرجوع للوحة الأقسام: الزرار، واللوجو، وتبويب البحث، وزرار الرجوع في الجهاز
-const goHome = () => { if (!cat.length) return; clearTimeout(deb); $('#q').value = ''; sec = ''; open = false; chips(); if (tab !== 'find') show('find'); else search(); scrollTo(0, 0); };
+const goHome = () => { if (!cat.length) return; clearTimeout(deb); $('#q').value = ''; sec = reg = ''; open = false; chips(); if (tab !== 'find') show('find'); else search(); scrollTo(0, 0); };
 $('#back').onclick = $('#hm').onclick = goHome;
 addEventListener('popstate', () => { if ($('#dlg').open) $('#dlg').close(); goHome(); });
 let deb; $('#q').oninput = () => { clearTimeout(deb); deb = setTimeout(search, 120); };
 $('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
-$('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('[data-id]').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
+$('#res').onclick = async e => { if (e.target.closest('.all')) return toReg(''); const b = e.target.closest('.add'); if (!b) return; const id = b.closest('[data-id]').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
 function drawCart() {
   if (!cart.size) { $('#cart').className = ''; return $('#cart').innerHTML = ''; }
   let t = 0, n = 0; const li = [...cart].map(([id, c]) => { t += c.v * c.n; n += c.n; return `<li data-id="${h(id)}"><span><bdi>${h(label(c.x))}</bdi>${c.x.c ? `<small>${codes(c.x).length === 2 ? `يمين <b>${h(codes(c.x)[0])}</b> · يسار <b>${h(codes(c.x)[1])}</b>` : `كود <b>${h(c.x.c)}</b>`}</small>` : ''}</span><span class="qty"><button data-d="1" aria-label="زود">+</button>${c.n}<button data-d="-1" aria-label="قلل">−</button></span><b>${fmt(c.v * c.n)}</b></li>`; }).join('');
