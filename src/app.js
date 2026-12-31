@@ -186,12 +186,25 @@ function edit(x) {
   });
 }
 async function importFile(e) {
-  let d; try { d = JSON.parse(await e.target.files[0].text()); if (!d.catalog || !d.prices) throw 0; } catch { return toast('الملف ده مش ملف اللايحة', 1); }
+  let d; try { d = JSON.parse(await e.target.files[0].text()); if (!d.rename && (!d.catalog || !d.prices)) throw 0; } catch { return toast('الملف ده مش ملف اللايحة', 1); }
   e.target.value = '';
+  if (d.rename) return rename(d.rename);
   const dup = Object.keys(d.catalog).filter(i => cat.some(x => x.id === i)).length + Object.keys(d.prices).filter(p => P[p] != null).length;
   if (dup) return toast('الملف ده دخل قبل كده. مفيش حاجة اتغيرت', 1);
   const n = Object.keys(d.catalog).length, it = {}; for (const p in d.prices) it[p] = { new: d.prices[p] };
   dlg(`<h2>إدخال اللايحة</h2><p>${n} خدمة في ${new Set(Object.values(d.catalog).map(x => x.s)).size} قسم: ${h([...new Set(Object.values(d.catalog).map(x => x.s))].slice(0, 4).join('، '))}.</p>${cat.length ? '<p class="hint">إضافة بس. الخدمات والأسعار الموجودة مش هتتغير.</p>' : ''}`, 'إدخال', async () => { await B.apply(`إدخال اللايحة: ${n} خدمة`, it, d.catalog); toast('اللايحة دخلت'); await prices(); });
+}
+// ملف تصليح أسماء: {rename: {id: [الاسم الحالي, الاسم الجديد]}}. بيغير الاسم بس، ولو الاسم اتعدل في السيستم بيسيبه
+function rename(R) {
+  const ok = v => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'string' && n.trim()) && v[1].length <= 150;
+  if (!Object.keys(R).length || !Object.values(R).every(ok)) return toast('ملف الأسماء مش سليم', 1);
+  const todo = () => cat.filter(x => R[x.id]?.[0] === x.n && R[x.id][1] !== x.n), l = todo(), done = cat.filter(x => R[x.id]?.[1] === x.n).length, skip = Object.keys(R).length - l.length - done;
+  if (!l.length) return toast(skip ? 'الأسماء في السيستم مختلفة عن الملف. مفيش حاجة اتغيرت' : 'الأسماء دي متصلحة قبل كده', skip ? 1 : 0);
+  const short = n => { const p = parts({ n }); return p.en || p.ar; }, pairs = [...new Map(l.map(x => [parts(x).ar, [short(x.n), short(R[x.id][1])]])).values()];
+  dlg(`<h2>تصليح ${pairs.length} اسم</h2><p>في ${l.length} خدمة. الأكواد والأسعار مش هتتغير.</p><table class="rn"><tbody>${pairs.map(p => `<tr><td><bdi>${h(p[0])}</bdi></td><td><b><bdi>${h(p[1])}</bdi></b></td></tr>`).join('')}</tbody></table>${skip ? `<p class="bad">${skip} خدمة اسمها مختلف عن الملف، وهتفضل زي ما هي.</p>` : ''}`, 'صلّح الأسماء', async () => {
+    const up = Object.fromEntries(todo().map(({ id, ...x }) => [id, { ...x, n: R[id][1] }])), n = Object.keys(up).length; if (!n) return toast('مفيش أسماء محتاجة تصليح');
+    await B.apply(`تصليح أسماء: ${n} خدمة`, {}, up); toast('الأسماء اتصلحت'); await prices();
+  });
 }
 async function staff() {
   const l = await B.staff(); if (tab !== 'staff') return;
