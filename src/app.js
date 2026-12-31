@@ -1,5 +1,6 @@
 import * as B from 'backend';
 import { index, find, newPrice, norm, parts, codes } from './search.js';
+import { icon } from './icons.js';
 import { paper, fit, color, DENTAL, dental } from './print.js';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -17,7 +18,7 @@ const canPrint = () => admin() || !!me && me.print === true;
 const sections = () => [...new Set([...cat].sort((a, b) => a.o - b.o).map(x => x.s))];
 
 /* الدخول والخروج */
-function reset() { cat = []; open = false; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
+function reset() { cat = []; open = false; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#home', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
 function onUser(u, why) {
   const was = me && u && me.uid === u.uid && me.role === u.role && !!me.print === !!u.print; me = u;
   if (was) return;
@@ -39,13 +40,26 @@ $('#mypw').onclick = () => { dlg(`<h2>تغيير كلمة السر</h2><label>ك
 /* البحث */
 // أقسام الأسنان متجمعة تحت «عيادة الأسنان»، وبتتفتح لما تدوس عليها
 let open = false;
+const rad = s => s.startsWith('الأشعة'), size = f => ix.filter(e => f(e.x.s)).length;
 function chips() {
-  const all = sections(), den = all.filter(dental), size = f => ix.filter(e => f(e.x.s)).length;
-  const btn = (s, n, cls = '', arrow = '') => `<button data-s="${h(s)}" class="${cls}${s === sec ? ' on' : ''}" style="--c:${color(s)}"${arrow ? ` aria-expanded="${open}"` : ''}><span>${h(s || 'كل الأقسام')}</span><i>${n}</i>${arrow}</button>`;
-  const one = s => btn(s, size(x => x === s)), arrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-  $('#chips').innerHTML = btn('', ix.length) + all.map(s => den.length < 2 || !dental(s) ? one(s) : s !== den[0] ? '' : btn(DENTAL, size(dental), 'par', arrow) + (open ? den.filter(d => d !== DENTAL).map(d => btn(d, size(x => x === d), 'kid')).join('') : '')).join('');
+  const all = sections(), den = all.filter(dental), many = den.length > 1;
+  const btn = (s, n, cls = '', arrow = '') => `<button data-s="${h(s)}" class="${cls}${s === sec ? ' on' : ''}" style="--c:${color(s)}"${arrow ? ` aria-expanded="${open}"` : ''}>${cls === 'kid' ? '' : icon(s)}<span>${h(s || 'كل الأقسام')}</span><i>${n}</i>${arrow}</button>`;
+  const one = s => btn(s, size(x => x === s)), arrow = '<svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const teeth = () => btn(DENTAL, size(dental), 'par', arrow) + (open ? den.filter(d => d !== DENTAL).map(d => btn(d, size(x => x === d), 'kid')).join('') : '');
+  $('#chips').innerHTML = btn('', ix.length) + all.map((s, k) => (rad(s) && !rad(all[k - 1] || '') ? '<b class="gh">الأشعة</b>' : '') + (!many || !dental(s) ? one(s) : s === den[0] ? teeth() : '')).join('');
 }
-$('#chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset.s; open = s === DENTAL ? sec !== DENTAL || !open : dental(s); sec = s; chips(); if (s === DENTAL && open) $('#chips .par').scrollIntoView({ inline: 'start', block: 'nearest' }); search(); };
+// لوحة الأقسام: بتظهر قبل ما تبحث أو تختار قسم
+function home() {
+  const all = sections(), den = all.filter(dental), rays = all.filter(rad), kashf = 'أسعار الكشف', many = den.length > 1;
+  const n = s => size(x => x === s), sub = s => `<button data-s="${h(s)}"><span>${h(s)}</span><i>${n(s)}</i></button>`;
+  const tile = (s, cls = '') => `<button class="tl ${cls}" data-s="${h(s)}" style="--c:${color(s)}">${icon(s)}<span>${h(s)}</span><i>${n(s)}</i></button>`;
+  const block = (t, ic, c, cls, l, head) => `<div class="bk ${cls}" style="--c:${c}">${head ? `<button class="bh" data-s="${h(head)}">${icon(ic)}<span>${h(t)}</span><i>${l.reduce((a, s) => a + n(s), 0)}</i></button>` : `<div class="bh">${icon(ic)}<span>${h(t)}</span><i>${l.reduce((a, s) => a + n(s), 0)}</i></div>`}<div class="bs">${l.map(sub).join('')}</div></div>`;
+  const top = (many ? block(DENTAL, DENTAL, color(DENTAL), 'den', den.filter(s => s !== DENTAL), DENTAL) : '') + (all.includes(kashf) ? tile(kashf, 'wide') : '') + (rays.length > 1 ? block('الأشعة', rays.at(-1), color(rays.at(-1)), 'ray', rays) : '');
+  const rest = all.filter(s => s !== kashf && !(many && dental(s)) && !(rays.length > 1 && rad(s)));
+  return `${top ? `<div class="ht">${top}</div>` : ''}<div class="hg">${rest.map(s => tile(s)).join('')}</div>`;
+}
+const pick = e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset.s; open = s === DENTAL ? sec !== DENTAL || !open : dental(s); sec = s; chips(); search(); const el = s === DENTAL && !open ? null : $('#chips .on'); if (el) { const c = $('#chips'), k = innerWidth < 900; if (k) { const a = el.getBoundingClientRect(), z = c.getBoundingClientRect(); c.scrollLeft += s === DENTAL ? a.right - z.right + 12 : (a.left + a.right - z.left - z.right) / 2; } else if (el.offsetTop < c.scrollTop || el.offsetTop + el.offsetHeight > c.scrollTop + c.clientHeight) c.scrollTop = el.offsetTop - 60; } };
+$('#chips').onclick = $('#home').onclick = pick;
 let found = [], shown = 0;
 function search() {
   const q = $('#q').value, r = find(ix, q, sec === DENTAL ? dental : sec); seq++; found = r; shown = 0;
@@ -54,6 +68,8 @@ function search() {
   $('#sect').textContent = sec; $('#sect').style.setProperty('--c', color(sec)); $('#sect').hidden = !sec;
   clearTimeout(logT); const key = (sec ? sec + ': ' : '') + q.trim();
   if (norm(q).length > 1 || (sec && !norm(q))) logT = setTimeout(() => { if (key !== lastLog) { lastLog = key; B.log('search', key); } }, 1500);
+  const front = !!cat.length && !sec && !norm(q); $('.cols').classList.toggle('front', front); $('#home').innerHTML = front ? home() : '';
+  { const b = $('.rh'); b.classList.toggle('big', !!sec); b.style.setProperty('--c', color(sec)); b.querySelector('svg')?.remove(); if (sec) b.insertAdjacentHTML('beforeend', icon(sec === DENTAL || !dental(sec) ? sec : DENTAL)); }
   $('#res').innerHTML = ''; return more();
 }
 const label = x => { const p = parts(x); return p.ar + (p.view ? ' · ' + p.view : ''); };
