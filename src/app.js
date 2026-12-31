@@ -1,6 +1,6 @@
 import * as B from 'backend';
 import { index, find, newPrice, norm, parts, codes } from './search.js';
-import { paper, fit, color } from './print.js';
+import { paper, fit, color, DENTAL, dental } from './print.js';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fmt = n => n == null ? '—' : Number(n).toLocaleString('en-US');
@@ -17,7 +17,7 @@ const canPrint = () => admin() || !!me && me.print === true;
 const sections = () => [...new Set([...cat].sort((a, b) => a.o - b.o).map(x => x.s))];
 
 /* الدخول والخروج */
-function reset() { cat = []; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
+function reset() { cat = []; open = false; found = []; shown = 0; $('#more').hidden = true; ix = []; sec = ''; cart.clear(); P = {}; sel.clear(); names = {}; cache.clear(); lastLog = ''; clearTimeout(logT); clearTimeout(idle); seq++; tab = 'find'; $('#q').value = ''; ['#res', '#chips', '#cart', '#adminBody', '#wm', '#hint', '#paper'].forEach(s => $(s).innerHTML = ''); $$('dialog').forEach(d => d.close()); }
 function onUser(u, why) {
   const was = me && u && me.uid === u.uid && me.role === u.role && !!me.print === !!u.print; me = u;
   if (was) return;
@@ -37,11 +37,18 @@ $('#out').onclick = () => B.logout();
 $('#mypw').onclick = () => { dlg(`<h2>تغيير كلمة السر</h2><label>كلمة السر الحالية<input type="password" id="p0" autocomplete="current-password"></label><label>الجديدة (8 حروف أو أكتر)<input type="password" id="p1" autocomplete="new-password"></label>`, 'حفظ', async () => { if ($('#p1').value.length < 8) return toast('كلمة السر لازم 8 حروف أو أكتر', 1), false; await B.changePw($('#p0').value, $('#p1').value); toast('كلمة السر اتغيرت'); }); };
 
 /* البحث */
-function chips() { $('#chips').innerHTML = ['', ...sections()].map(s => `<button data-s="${h(s)}" class="${s === sec ? 'on' : ''}" style="--c:${color(s)}"><span>${h(s || 'كل الأقسام')}</span><i>${s ? ix.filter(e => e.x.s === s).length : ix.length}</i></button>`).join(''); }
-$('#chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; sec = b.dataset.s; chips(); search(); };
+// أقسام الأسنان متجمعة تحت «عيادة الأسنان»، وبتتفتح لما تدوس عليها
+let open = false;
+function chips() {
+  const all = sections(), den = all.filter(dental), size = f => ix.filter(e => f(e.x.s)).length;
+  const btn = (s, n, cls = '', arrow = '') => `<button data-s="${h(s)}" class="${cls}${s === sec ? ' on' : ''}" style="--c:${color(s)}"${arrow ? ` aria-expanded="${open}"` : ''}><span>${h(s || 'كل الأقسام')}</span><i>${n}</i>${arrow}</button>`;
+  const one = s => btn(s, size(x => x === s)), arrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  $('#chips').innerHTML = btn('', ix.length) + all.map(s => den.length < 2 || !dental(s) ? one(s) : s !== den[0] ? '' : btn(DENTAL, size(dental), 'par', arrow) + (open ? den.filter(d => d !== DENTAL).map(d => btn(d, size(x => x === d), 'kid')).join('') : '')).join('');
+}
+$('#chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset.s; open = s === DENTAL ? sec !== DENTAL || !open : dental(s); sec = s; chips(); if (s === DENTAL && open) $('#chips .par').scrollIntoView({ inline: 'start', block: 'nearest' }); search(); };
 let found = [], shown = 0;
 function search() {
-  const q = $('#q').value, r = find(ix, q, sec); seq++; found = r; shown = 0;
+  const q = $('#q').value, r = find(ix, q, sec === DENTAL ? dental : sec); seq++; found = r; shown = 0;
   scrollTo(0, 0);
   $('#hint').textContent = !cat.length ? 'اللايحة لسه فاضية' : !norm(q) && !sec ? 'اكتب اسم الخدمة أو الكود، أو اختار قسم' : !r.length ? 'مفيش خدمة بالاسم ده. جرب كلمة تانية أو شيل فلتر القسم' : `${r.length} ${norm(q) ? 'نتيجة' : 'خدمة'}`;
   $('#sect').textContent = sec; $('#sect').style.setProperty('--c', color(sec)); $('#sect').hidden = !sec;
@@ -53,9 +60,9 @@ const label = x => { const p = parts(x); return p.ar + (p.view ? ' · ' + p.view
 const code = x => { const c = codes(x); return c.length === 2 ? `<span class="rl"><small>يمين</small><bdi>${h(c[0])}</bdi></span> <span class="rl"><small>يسار</small><bdi>${h(c[1])}</bdi></span>` : `<small>كود</small><bdi>${h(x.c)}</bdi>`; };
 const same = (a, b) => a && b && a.s === b.s && parts(a).view && parts(b).view && parts(a).ar === parts(b).ar;
 const cost = x => `<strong data-p="${h(x.p)}">…</strong><button class="add" aria-label="أضف للحساب">+</button>`;
-const row = x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? code(x) : '<small>بدون كود</small>'}</span><div><b><bdi>${h(parts(x).ar)}</bdi></b>${parts(x).en ? `<small class="en"><bdi>${h(parts(x).en)}</bdi></small>` : ''}${sec ? '' : `<small class="sn">${h(x.s)}</small>`}</div>${cost(x)}</li>`;
+const row = x => `<li data-id="${h(x.id)}" style="--c:${color(x.s)}"><span class="cd${!x.c ? ' no' : x.c.length > 4 ? ' lg' : ''}">${x.c ? code(x) : '<small>بدون كود</small>'}</span><div><b><bdi>${h(parts(x).ar)}</bdi></b>${parts(x).en ? `<small class="en"><bdi>${h(parts(x).en)}</bdi></small>` : ''}${sec && sec !== DENTAL ? '' : `<small class="sn">${h(x.s)}</small>`}</div>${cost(x)}</li>`;
 // كارت واحد للأشعة، وجواه كل وضع بكوده وسعره
-const card = l => `<li class="xr" style="--c:${color(l[0].s)}"><div class="xh"><b><bdi>${h(parts(l[0]).ar)}</bdi></b><small class="en"><bdi>${h(parts(l[0]).en)}</bdi></small>${sec ? '' : `<small class="sn">${h(l[0].s)}</small>`}</div><div class="xv">${l.map(x => `<div class="xc" data-id="${h(x.id)}"><em>${h(parts(x).view)}</em><span class="cx">${code(x)}</span>${cost(x)}</div>`).join('')}</div></li>`;
+const card = l => `<li class="xr" style="--c:${color(l[0].s)}"><div class="xh"><b><bdi>${h(parts(l[0]).ar)}</bdi></b><small class="en"><bdi>${h(parts(l[0]).en)}</bdi></small>${sec && sec !== DENTAL ? '' : `<small class="sn">${h(l[0].s)}</small>`}</div><div class="xv">${l.map(x => `<div class="xc" data-id="${h(x.id)}"><em>${h(parts(x).view)}</em><span class="cx">${code(x)}</span>${cost(x)}</div>`).join('')}</div></li>`;
 // كل دفعة 15: أسعار الدفعة بس هي اللي بتتقري من القاعدة
 async function more() {
   let end = Math.min(shown + MAX, found.length); while (same(found[end - 1], found[end])) end++;

@@ -16,7 +16,7 @@ const ALSO = { 'الأشعة التليفزيونية': 'سونار تلفزيو
 export const index = list => list.map(x => ({ x, n: norm(x.n), words: norm(x.n).split(' ').map(bare), sw: norm(x.s + ' ' + (ALSO[x.s] || '')).split(' ').map(bare), c: codes(x).map(norm) }));
 export function find(ix, q, section) {
   const nq = norm(q), toks = nq.split(' ').filter(Boolean).map(bare);
-  const pool = section ? ix.filter(e => e.x.s === section) : ix;
+  const pool = section ? ix.filter(e => typeof section === 'function' ? section(e.x.s) : e.x.s === section) : ix;
   if (!toks.length) return section ? pool.map(e => e.x) : [];
   const run = fuzzy => pool.map(e => {
     if (e.c.includes(nq)) return [1000, e.x];
