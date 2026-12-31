@@ -90,6 +90,8 @@ const card = l => `<li class="xr" style="--c:${tone(l[0])}">${who(l[0])}<div cla
 const scan = x => `<li class="xu" data-id="${h(x.id)}" style="--c:${tone(x)}">${who(x)}<div class="xp"><span class="cx">${x.c ? code(x) : '<small>بدون كود</small>'}</span>${cost(x)}</div></li>`;
 let reg = '', last = -1, filmed = '';
 const draw = l => { const x = l[0], i = region(x), g = grouped() && i !== last ? regions(sec)[last = i] : null; return (g ? `<li class="xg" style="--c:${g[1]}"><h3>${h(g[0])}</h3>${reg === '' ? '' : '<button class="all">عرض الكل</button>'}</li>` : '') + (parts(x).view ? card(l) : regions(x.s).length ? scan(x) : row(x)); };
+// كل كارت بياخد ارتفاعه بالظبط، فالكروت بتقفل على بعضها من غير فراغات
+const fitLi = new ResizeObserver(l => l.forEach(e => e.target.style.setProperty('--sp', Math.ceil(e.target.offsetHeight) + 12)));
 const grouped = () => regions(sec).length && !norm($('#q').value);
 function toReg(v) { reg = v; search(); const f = $('#film'), side = getComputedStyle(f).position === 'sticky'; if (v !== '' && !side) $('#res').scrollIntoView(); }
 $('#film').onclick = e => { const b = e.target.closest('[data-r]'); if (b) toReg(b.dataset.r === '' || +b.dataset.r === reg ? '' : +b.dataset.r); };
@@ -98,7 +100,7 @@ async function more() {
   let end = Math.min(shown + MAX, found.length); while (same(found[end - 1], found[end])) end++;
   const my = seq, top = found.slice(shown, end); shown = end;
   const gs = []; top.forEach(x => same(gs.at(-1)?.[0], x) ? gs.at(-1).push(x) : gs.push([x]));
-  $('#res').insertAdjacentHTML('beforeend', gs.map(draw).join(''));
+  $('#res').insertAdjacentHTML('beforeend', gs.map(draw).join('')); if (regions(sec).length) $$('#res > li').forEach(e => fitLi.observe(e));
   $('#more').hidden = shown >= found.length; $('#more').textContent = `ظاهر ${shown} من ${found.length}`;
   eye.unobserve($('#more')); eye.observe($('#more'));
   await Promise.all([...new Set(top.map(x => x.p))].map(async p => { let v; try { v = fmt(await price(p)); } catch { v = 'مش متاح'; } if (my === seq) $$(`#res [data-p="${CSS.escape(p)}"]`).forEach(e => { e.textContent = v; }); }));
