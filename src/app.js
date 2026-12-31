@@ -68,7 +68,7 @@ function search() {
   $('#sect').textContent = sec; $('#sect').style.setProperty('--c', color(sec)); $('#sect').hidden = !sec;
   clearTimeout(logT); const key = (sec ? sec + ': ' : '') + q.trim();
   if (norm(q).length > 1 || (sec && !norm(q))) logT = setTimeout(() => { if (key !== lastLog) { lastLog = key; B.log('search', key); } }, 1500);
-  const front = !!cat.length && !sec && !norm(q); $('.cols').classList.toggle('front', front); $('#home').innerHTML = front ? home() : '';
+  const front = !!cat.length && !sec && !norm(q); $('.cols').classList.toggle('front', front); $('#back').hidden = front || !cat.length; if (!$('#back').hidden && !history.state?.in) history.pushState({ in: 1 }, ''); $('#home').innerHTML = front ? home() : '';
   { const b = $('.rh'); b.classList.toggle('big', !!sec); b.style.setProperty('--c', color(sec)); b.querySelector('svg')?.remove(); if (sec) b.insertAdjacentHTML('beforeend', icon(sec === DENTAL || !dental(sec) ? sec : DENTAL)); }
   $('#res').innerHTML = ''; return more();
 }
@@ -94,6 +94,10 @@ addEventListener('scroll', () => { $('#up').hidden = scrollY < 200; }, { passive
 // كل ضغطة بتطلع شاشة واحدة، والضغطات السريعة بتتجمع
 let upTo = 0, upAt = 0;
 $('#up').onclick = () => { const from = Date.now() - upAt < 700 ? Math.min(upTo, scrollY) : scrollY; upAt = Date.now(); upTo = Math.max(0, from - (innerHeight - 200)); scrollTo({ top: upTo, behavior: 'smooth' }); };
+// الرجوع للوحة الأقسام: الزرار، واللوجو، وتبويب البحث، وزرار الرجوع في الجهاز
+const goHome = () => { if (!cat.length) return; clearTimeout(deb); $('#q').value = ''; sec = ''; open = false; chips(); if (tab !== 'find') show('find'); else search(); scrollTo(0, 0); };
+$('#back').onclick = $('#hm').onclick = goHome;
+addEventListener('popstate', () => { if ($('#dlg').open) $('#dlg').close(); goHome(); });
 let deb; $('#q').oninput = () => { clearTimeout(deb); deb = setTimeout(search, 120); };
 $('#clr').onclick = () => { $('#q').value = ''; search(); $('#q').focus(); };
 $('#res').onclick = async e => { const b = e.target.closest('.add'); if (!b) return; const id = b.closest('[data-id]').dataset.id, x = cat.find(c => c.id === id); let v; try { v = await price(x.p); } catch { v = null; } if (v == null) return toast('السعر مش متاح', 1); const c = cart.get(id) || { x, v, n: 0 }; c.n++; c.v = v; cart.set(id, c); drawCart(); };
@@ -108,7 +112,7 @@ $('#cart').onclick = e => { if (e.target.closest('.ch')) return $('#cart').class
 function dlg(html, ok, fn, wide) { const d = $('#dlg'); d.className = wide ? 'wide' : ''; d.innerHTML = `<form method="dialog">${html}<div class="act"><button type="submit" class="pri">${ok}</button><button type="button" class="sec" id="dx">إلغاء</button></div></form>`; $('#dx').onclick = () => d.close(); d.firstChild.onsubmit = e => { e.preventDefault(); busy(d.querySelector('.pri'), async () => { if (await fn() !== false) d.close(); }); }; d.showModal(); }
 
 /* الإدارة */
-$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { show(b.dataset.t); scrollTo(0, 0); } };
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { if (b.dataset.t === 'find' && tab === 'find') return goHome(); show(b.dataset.t); scrollTo(0, 0); } };
 async function show(t) { if (!(t === 'find' || admin() || t === 'print' && canPrint())) t = 'find'; tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('#find').hidden = $('.hero').hidden = t !== 'find'; $('#adminBody').hidden = t === 'find'; $('#paper').innerHTML = ''; if (t === 'find') { cache.clear(); search(); return; } $('#adminBody').innerHTML = '<p class="hint">بيحمّل…</p>'; try { await ({ prices, staff, log: logTab, print: printTab })[t](); } catch { $('#adminBody').innerHTML = '<p class="hint">ماقدرناش نحمّل. افتح الصفحة تاني.</p>'; } }
 let fq = '', fs = '';
 async function prices() {
