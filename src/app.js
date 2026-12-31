@@ -109,7 +109,7 @@ function dlg(html, ok, fn, wide) { const d = $('#dlg'); d.className = wide ? 'wi
 
 /* الإدارة */
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { show(b.dataset.t); scrollTo(0, 0); } };
-async function show(t) { if (!(t === 'find' || admin() || t === 'print' && canPrint())) t = 'find'; tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('#find').hidden = t !== 'find'; $('#adminBody').hidden = t === 'find'; $('#paper').innerHTML = ''; if (t === 'find') { cache.clear(); search(); return; } $('#adminBody').innerHTML = '<p class="hint">بيحمّل…</p>'; try { await ({ prices, staff, log: logTab, print: printTab })[t](); } catch { $('#adminBody').innerHTML = '<p class="hint">ماقدرناش نحمّل. افتح الصفحة تاني.</p>'; } }
+async function show(t) { if (!(t === 'find' || admin() || t === 'print' && canPrint())) t = 'find'; tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('#find').hidden = $('.hero').hidden = t !== 'find'; $('#adminBody').hidden = t === 'find'; $('#paper').innerHTML = ''; if (t === 'find') { cache.clear(); search(); return; } $('#adminBody').innerHTML = '<p class="hint">بيحمّل…</p>'; try { await ({ prices, staff, log: logTab, print: printTab })[t](); } catch { $('#adminBody').innerHTML = '<p class="hint">ماقدرناش نحمّل. افتح الصفحة تاني.</p>'; } }
 let fq = '', fs = '';
 async function prices() {
   P = await B.allPrices(); if (tab !== 'prices') return;
